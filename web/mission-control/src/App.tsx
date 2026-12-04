@@ -17,6 +17,7 @@ import {
   Gauge,
   GitBranch,
   Globe,
+  Keyboard,
   Languages,
   Layers,
   Moon,
@@ -30,8 +31,10 @@ import {
   Sun,
   TrendingUp,
   Trophy,
+  X,
   Zap,
 } from 'lucide-react';
+import { isEditableKeyboardTarget } from './engine/wave9Smoothness';
 import type { PaletteCommand } from './components/CommandPalette';
 import {
   EMPIRICAL_DOTNET_BENCHMARK,
@@ -196,6 +199,7 @@ export function App() {
   const [lang, setLang] = useState<LangMode>(readInitialLang);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [licenseModalOpen, setLicenseModalOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -263,14 +267,68 @@ export function App() {
     }
   }, [lang]);
 
-  // Global Cmd+K / Ctrl+K shortcut for Command Palette + Escape to close More menu
+  // Global VIP Pro Studio Keyboard Shortcuts (Cmd/Ctrl+K, 1-9 tabs, Space play/pause, R reset, L EN/VI, ? legend, Escape)
   useEffect(() => {
+    const TAB_KEYS: readonly ActiveTab[] = [
+      'dst-arena',
+      'voucher',
+      'ratelimit',
+      'sql-plan',
+      'quorum',
+      'raft',
+      'arena',
+      'sre-rag',
+      'traces',
+    ];
     function handleKeyDown(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
-      } else if (e.key === 'Escape') {
+        return;
+      }
+      if (e.key === 'Escape') {
         setMoreMenuOpen(false);
+        setShortcutsOpen(false);
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isEditableKeyboardTarget(e.target)) return;
+
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+        return;
+      }
+
+      if (e.key >= '1' && e.key <= '9') {
+        const idx = Number(e.key) - 1;
+        const targetTab = TAB_KEYS[idx];
+        if (targetTab) {
+          e.preventDefault();
+          setActiveTab(targetTab);
+          setMoreMenuOpen(false);
+        }
+        return;
+      }
+
+      const lower = e.key.toLowerCase();
+      if (lower === 'l') {
+        e.preventDefault();
+        setLang((prev) => (prev === 'en' ? 'vi' : 'en'));
+        return;
+      }
+      if (lower === 'r') {
+        e.preventDefault();
+        setCluster((prev) => restoreAllRegions(prev));
+        window.dispatchEvent(new CustomEvent('aegispulse:reset-view'));
+        return;
+      }
+      if (e.code === 'Space' || e.key === ' ') {
+        const targetTag = (e.target as HTMLElement | null)?.tagName?.toUpperCase();
+        if (targetTag !== 'BUTTON' && targetTag !== 'A') {
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent('aegispulse:toggle-play'));
+        }
       }
     }
     function handleOutsideClick(e: MouseEvent) {
@@ -886,6 +944,48 @@ export function App() {
         </Suspense>
       )}
 
+      {/* Studio Keyboard Shortcuts Legend Pill / Popover (?) */}
+      {shortcutsOpen && (
+        <div
+          data-testid="shortcuts-legend-panel"
+          role="dialog"
+          aria-label={lang === 'vi' ? 'Bảng phím tắt Studio' : 'Studio Keyboard Shortcuts'}
+          className="surface-panel fixed right-4 bottom-4 z-50 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border p-3.5 shadow-2xl"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-heading">
+              <Keyboard className="h-3.5 w-3.5 text-cyan-500" />
+              {lang === 'vi' ? 'Phím tắt Studio' : 'Studio Shortcuts'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(false)}
+              className="surface-chip rounded-md border p-1 text-dim hover:text-heading"
+              aria-label="Close shortcuts"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+          <div className="space-y-1.5 font-mono text-[11px]">
+            {[
+              { k: '1-9', d: lang === 'vi' ? 'Chuyển tab phòng Lab' : 'Switch mission labs' },
+              { k: 'Space', d: lang === 'vi' ? 'Tạm dừng / Chạy mô phỏng' : 'Play / Pause canvas' },
+              { k: 'R', d: lang === 'vi' ? 'Khôi phục cụm & góc nhìn' : 'Reset / Heal topology' },
+              { k: 'L', d: lang === 'vi' ? 'Đổi ngôn ngữ EN / VI' : 'Toggle EN / VI language' },
+              { k: 'Ctrl+K', d: lang === 'vi' ? 'Mở Command Palette' : 'Open Command Palette' },
+              { k: '?', d: lang === 'vi' ? 'Hiện / Ẩn bảng phím tắt' : 'Toggle shortcuts legend' },
+            ].map((row) => (
+              <div key={row.k} className="flex items-center justify-between gap-2">
+                <span className="text-dim">{row.d}</span>
+                <kbd className="surface-inset rounded border px-1.5 py-0.5 text-[10px] font-bold text-heading">
+                  {row.k}
+                </kbd>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Top Command Header — Datadog / Cloudflare Radar / Linear Visual Ergonomics */}
       <header className="surface-header sticky top-0 z-30 border-b backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
@@ -923,6 +1023,22 @@ export function App() {
               <kbd className="rounded border border-slate-400/30 px-1 py-0.2 text-[10px] text-faint">
                 ⌘K
               </kbd>
+            </button>
+
+            {/* Studio Keyboard Shortcuts Legend Trigger (?) */}
+            <button
+              type="button"
+              data-testid="btn-shortcuts-legend"
+              onClick={() => setShortcutsOpen((prev) => !prev)}
+              className={`surface-chip inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 font-mono text-[11px] font-semibold transition hover:border-cyan-500/60 hover:text-heading ${
+                shortcutsOpen ? 'border-cyan-500/60 text-cyan-500 dark:text-cyan-300' : 'text-dim'
+              }`}
+              aria-label={lang === 'vi' ? 'Mở bảng phím tắt' : 'Toggle keyboard shortcuts legend'}
+              aria-expanded={shortcutsOpen}
+              title={lang === 'vi' ? 'Phím tắt (?)' : 'Studio Shortcuts (?)'}
+            >
+              <Keyboard className="h-3.5 w-3.5 text-cyan-500" />
+              <kbd className="text-[10px]">?</kbd>
             </button>
 
             {/* Bilingual EN / VI Toggle */}

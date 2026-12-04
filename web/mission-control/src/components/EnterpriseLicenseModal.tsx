@@ -251,6 +251,7 @@ export function EnterpriseLicenseModal({ open, lang, onClose }: Props) {
                   width={215}
                   height={240}
                   loading="eager"
+                  decoding="async"
                   className="h-auto max-h-[218px] w-auto max-w-full rounded-lg object-contain"
                 />
               </div>

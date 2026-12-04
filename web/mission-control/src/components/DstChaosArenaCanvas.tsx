@@ -20,6 +20,11 @@ import {
 } from 'lucide-react';
 import type { ThemeMode } from '../engine/types';
 import {
+  clampDevicePixelRatio,
+  clampFrameDeltaSeconds,
+  createFrameTelemetryMeter,
+} from '../engine/wave9Smoothness';
+import {
   applySplitBrainPreset,
   blastVoucherStorm,
   createInitialDstCluster,
@@ -290,6 +295,7 @@ export function DstChaosArenaCanvas({ lang, theme, onOpenVoucherLab }: Props) {
   const [hudState, setHudState] = useState<DstClusterState>(() => simRef.current);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fpsPillRef = useRef<HTMLSpanElement | null>(null);
   const hoverRef = useRef<{
     x: number;
     y: number;
@@ -375,6 +381,27 @@ export function DstChaosArenaCanvas({ lang, theme, onOpenVoucherLab }: Props) {
     const t = window.setTimeout(() => setCanvasHint(null), 3200);
     return () => window.clearTimeout(t);
   }, [canvasHint]);
+
+  // Wire VIP Studio Keyboard Shortcuts (Space = play/pause, R = heal/reset view)
+  useEffect(() => {
+    const onTogglePlay = () => {
+      if (uiRef.current.scrubTickMs !== null) {
+        setScrubTickMs(null);
+        setPaused(false);
+      } else {
+        setPaused((p) => !p);
+      }
+    };
+    const onResetView = () => {
+      handleHealAll();
+    };
+    window.addEventListener('aegispulse:toggle-play', onTogglePlay);
+    window.addEventListener('aegispulse:reset-view', onResetView);
+    return () => {
+      window.removeEventListener('aegispulse:toggle-play', onTogglePlay);
+      window.removeEventListener('aegispulse:reset-view', onResetView);
+    };
+  }, [handleHealAll]);
 
   // --- Pointer Hit-Testing & Direct Canvas Manipulation ---
 
@@ -485,12 +512,33 @@ export function DstChaosArenaCanvas({ lang, theme, onOpenVoucherLab }: Props) {
     let simAccumulatorMs = 0;
     let hudSyncAccumulatorMs = 0;
     let visualPhase = 0;
+    let isVisibleInViewport = true;
+    let isLoopActive = false;
+    const motionQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    let reducedMotion = motionQuery ? motionQuery.matches : false;
+    const fpsMeter = createFrameTelemetryMeter(500);
 
     function renderFrame(nowMs: number) {
       if (!canvas || !ctx) return;
-      const dtMs = Math.min(60, Math.max(4, nowMs - lastFrameMs));
+      if (document.hidden || !isVisibleInViewport) {
+        isLoopActive = false;
+        rafId = 0;
+        if (fpsPillRef.current) fpsPillRef.current.textContent = 'IDLE · 0 GPU';
+        return;
+      }
+
+      const dtSec = clampFrameDeltaSeconds(nowMs, lastFrameMs, 0.05);
       lastFrameMs = nowMs;
-      visualPhase += dtMs * 0.0024;
+      const dtMs = dtSec * 1000;
+      visualPhase += dtMs * (reducedMotion ? 0.0006 : 0.0024);
+
+      const sample = fpsMeter.recordFrame(nowMs);
+      if (sample && fpsPillRef.current) {
+        fpsPillRef.current.textContent = `${sample.fps} FPS · ${sample.frameTimeMs.toFixed(1)}ms`;
+      }
 
       const { theme: currentTheme, activeTool: tool, paused: isPaused, scrubTickMs: scrubTick } =
         uiRef.current;
@@ -498,7 +546,7 @@ export function DstChaosArenaCanvas({ lang, theme, onOpenVoucherLab }: Props) {
 
       // Step deterministic simulation when live (not paused & not scrubbing past snapshots)
       if (!isPaused && scrubTick === null) {
-        simAccumulatorMs += dtMs;
+        simAccumulatorMs += dtMs * (reducedMotion ? 0.5 : 1);
         let stepped = false;
         while (simAccumulatorMs >= DST_FIXED_STEP_MS) {
           simRef.current = stepDstCluster(simRef.current, DST_FIXED_STEP_MS);
@@ -512,8 +560,8 @@ export function DstChaosArenaCanvas({ lang, theme, onOpenVoucherLab }: Props) {
         }
       }
 
-      // Setup HiDPI backing buffer
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // Setup HiDPI backing buffer (capped DPR <= 2)
+      const dpr = clampDevicePixelRatio(window.devicePixelRatio, 2);
       const targetW = Math.round(DST_CANVAS_W * dpr);
       const targetH = Math.round(DST_CANVAS_H * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -1362,8 +1410,63 @@ export function DstChaosArenaCanvas({ lang, theme, onOpenVoucherLab }: Props) {
       rafId = window.requestAnimationFrame(renderFrame);
     }
 
-    rafId = window.requestAnimationFrame(renderFrame);
-    return () => window.cancelAnimationFrame(rafId);
+    function startLoop() {
+      if (isLoopActive || document.hidden || !isVisibleInViewport) return;
+      isLoopActive = true;
+      lastFrameMs = performance.now();
+      fpsMeter.reset(lastFrameMs);
+      rafId = window.requestAnimationFrame(renderFrame);
+    }
+
+    function stopLoop() {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      isLoopActive = false;
+      if (fpsPillRef.current) fpsPillRef.current.textContent = 'IDLE · 0 GPU';
+    }
+
+    function handleVisibilityChange() {
+      if (document.hidden) {
+        stopLoop();
+      } else {
+        startLoop();
+      }
+    }
+
+    const handleReducedMotionChange = (e: MediaQueryListEvent) => {
+      reducedMotion = e.matches;
+    };
+
+    const observer =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0];
+              if (!entry) return;
+              isVisibleInViewport = entry.isIntersecting;
+              if (isVisibleInViewport && !document.hidden) {
+                startLoop();
+              } else {
+                stopLoop();
+              }
+            },
+            { threshold: 0.05 }
+          )
+        : null;
+    observer?.observe(canvas);
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    motionQuery?.addEventListener('change', handleReducedMotionChange);
+    startLoop();
+
+    return () => {
+      stopLoop();
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      motionQuery?.removeEventListener('change', handleReducedMotionChange);
+    };
   }, []);
 
   // Derived HUD snapshot (respects Time-Travel Scrubbing!)
@@ -1423,8 +1526,17 @@ export function DstChaosArenaCanvas({ lang, theme, onOpenVoucherLab }: Props) {
           </span>
         </div>
 
-        {/* Live Quorum + Linearizability Verdict Pills */}
+        {/* Live FPS + Quorum + Linearizability Verdict Pills */}
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div
+            data-testid="dst-fps-pill"
+            className="surface-chip inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10px] font-bold tabular-nums text-dim"
+            title="Throttled 500ms frame telemetry (pauses automatically when hidden or off-screen)"
+          >
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+            <span ref={fpsPillRef}>60 FPS · 16.7ms</span>
+          </div>
+
           <div
             data-testid="dst-quorum-pill"
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[10.5px] font-bold ${

@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pause, Play, Radio } from 'lucide-react';
 import { computeStageTelemetry } from '../engine/localKernel';
+import {
+  clampDevicePixelRatio,
+  clampFrameDeltaSeconds,
+  createFrameTelemetryMeter,
+} from '../engine/wave9Smoothness';
 import type { ConcurrencyMode, StageTelemetry, TelemetrySnapshot, ThemeMode } from '../engine/types';
 
 interface Props {
@@ -85,7 +90,20 @@ export function LivePacketTopologyCanvas({
   theme,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fpsPillRef = useRef<HTMLSpanElement | null>(null);
   const [paused, setPaused] = useState(false);
+
+  // Studio keyboard shortcuts integration (Space = play/pause, R = resume)
+  useEffect(() => {
+    const onTogglePlay = () => setPaused((p) => !p);
+    const onResetView = () => setPaused(false);
+    window.addEventListener('aegispulse:toggle-play', onTogglePlay);
+    window.addEventListener('aegispulse:reset-view', onResetView);
+    return () => {
+      window.removeEventListener('aegispulse:toggle-play', onTogglePlay);
+      window.removeEventListener('aegispulse:reset-view', onResetView);
+    };
+  }, []);
 
   const stages = stageTelemetry && stageTelemetry.length === 5
     ? stageTelemetry
@@ -132,6 +150,14 @@ export function LivePacketTopologyCanvas({
     let spawnAccumulator = 0;
     let nextId = 1;
     let framePhase = 0;
+    let isVisibleInViewport = true;
+    let isLoopActive = false;
+    const motionQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    let reducedMotion = motionQuery ? motionQuery.matches : false;
+    const fpsMeter = createFrameTelemetryMeter(500);
 
     const packets: TrafficPacket[] = [];
     const rings: PulseRing[] = [];
@@ -203,11 +229,22 @@ export function LivePacketTopologyCanvas({
     }
 
     function render(now: number) {
-      const dt = Math.max(0, Math.min(0.05, (now - lastTime) / 1000));
+      if (document.hidden || !isVisibleInViewport) {
+        isLoopActive = false;
+        rafId = 0;
+        if (fpsPillRef.current) fpsPillRef.current.textContent = 'IDLE · 0 GPU';
+        return;
+      }
+
+      const dt = clampFrameDeltaSeconds(now, lastTime, 0.05);
       lastTime = now;
+      const sample = fpsMeter.recordFrame(now);
+      if (sample && fpsPillRef.current) {
+        fpsPillRef.current.textContent = `${sample.fps} FPS · ${sample.frameTimeMs.toFixed(1)}ms`;
+      }
 
       const state = telemetryRef.current;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = clampDevicePixelRatio(window.devicePixelRatio, 2);
       const targetW = Math.round(LOGICAL_W * dpr);
       const targetH = Math.round(LOGICAL_H * dpr);
       if (canvas!.width !== targetW || canvas!.height !== targetH) {
@@ -297,15 +334,17 @@ export function LivePacketTopologyCanvas({
         ctx!.restore();
       }
 
-      // Update packets when unpaused
+      // Update packets when unpaused (calmed cleanly under prefers-reduced-motion)
       if (!state.paused) {
-        framePhase += dt;
+        const motionScale = reducedMotion ? 0.25 : 1;
+        const effectiveDt = dt * motionScale;
+        framePhase += effectiveDt;
         const spawnRatePerSec = Math.min(
           28,
           Math.max(10, (state.throughputRps / 5500) * (state.isRunning ? 1.4 : 1))
         );
-        spawnAccumulator += dt * spawnRatePerSec;
-        while (spawnAccumulator >= 1 && packets.length < 72) {
+        spawnAccumulator += effectiveDt * spawnRatePerSec;
+        while (spawnAccumulator >= 1 && packets.length < (reducedMotion ? 24 : 72)) {
           spawnAccumulator -= 1;
           spawnPacket(8);
         }
@@ -545,8 +584,63 @@ export function LivePacketTopologyCanvas({
       rafId = requestAnimationFrame(render);
     }
 
-    rafId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(rafId);
+    function startLoop() {
+      if (isLoopActive || document.hidden || !isVisibleInViewport) return;
+      isLoopActive = true;
+      lastTime = performance.now();
+      fpsMeter.reset(lastTime);
+      rafId = requestAnimationFrame(render);
+    }
+
+    function stopLoop() {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      isLoopActive = false;
+      if (fpsPillRef.current) fpsPillRef.current.textContent = 'IDLE · 0 GPU';
+    }
+
+    function handleVisibilityChange() {
+      if (document.hidden) {
+        stopLoop();
+      } else {
+        startLoop();
+      }
+    }
+
+    const handleReducedMotionChange = (e: MediaQueryListEvent) => {
+      reducedMotion = e.matches;
+    };
+
+    const observer =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0];
+              if (!entry) return;
+              isVisibleInViewport = entry.isIntersecting;
+              if (isVisibleInViewport && !document.hidden) {
+                startLoop();
+              } else {
+                stopLoop();
+              }
+            },
+            { threshold: 0.05 }
+          )
+        : null;
+    observer?.observe(canvas);
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    motionQuery?.addEventListener('change', handleReducedMotionChange);
+    startLoop();
+
+    return () => {
+      stopLoop();
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      motionQuery?.removeEventListener('change', handleReducedMotionChange);
+    };
   }, []);
 
   const conflictAndShedCount =
@@ -563,6 +657,14 @@ export function LivePacketTopologyCanvas({
           <span className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-cyan-500 dark:text-cyan-300">
             <Radio className={`h-3 w-3 ${paused ? '' : 'animate-pulse'}`} />
             {paused ? 'STREAM PAUSED' : '60FPS LIVE TOPOLOGY'}
+          </span>
+          <span
+            data-testid="topology-fps-pill"
+            className="surface-chip inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-dim"
+            title="Live throttled frame-rate telemetry (500ms window, zero React re-renders)"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            <span ref={fpsPillRef}>60 FPS · 16.7ms</span>
           </span>
           <span className="font-mono text-xs text-dim">
             Pipeline Mode:{' '}
