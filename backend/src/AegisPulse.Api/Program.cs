@@ -339,6 +339,46 @@ app.MapPost("/api/v1/ratelimit/simulate", (
     }
 });
 
+app.MapPost("/api/v1/sre/slo-chaos-evaluate", (
+    [FromBody] SloChaosEvaluateHttpRequest? request) =>
+{
+    var sampleCount = Math.Clamp(request?.SampleCount ?? 500, 10, 50_000);
+    var seed = request?.Seed ?? 0x20261205u;
+    var sloPolicy = new SloPolicy(
+        SloTarget: request?.SloTarget ?? 0.999,
+        LatencyBudgetUs: request?.LatencyBudgetUs ?? 50_000,
+        WindowHours: request?.WindowHours ?? 720.0
+    );
+    var faultConfig = new ChaosFaultConfig(
+        BaseLatencyUs: request?.BaseLatencyUs ?? 8_000,
+        JitterUs: request?.JitterUs ?? 2_500,
+        PacketLossRate: request?.PacketLossRate ?? 0.0,
+        MaxRetries: request?.MaxRetries ?? 2,
+        RetryTimeoutUs: request?.RetryTimeoutUs ?? 80_000,
+        NetworkPartitionActive: request?.NetworkPartitionActive ?? false,
+        PartitionBlastPct: request?.PartitionBlastPct ?? 0.0,
+        ThermalThrottlePct: request?.ThermalThrottlePct ?? 0.0,
+        NoisyNeighborIntensity: request?.NoisyNeighborIntensity ?? 0.0
+    );
+
+    var engine = new ChaosSloStressEngine(seed, sloPolicy, faultConfig);
+    var batch = engine.SimulateBatch(sampleCount, request?.SimTimestampMs ?? 1_000);
+    var sloSnapshot = engine.GetSnapshot();
+    var queue = LittlesLawQueueEvaluator.Evaluate(
+        request?.ArrivalRateRps ?? 4_200,
+        request?.ServiceCapacityRps ?? 5_000
+    );
+
+    return Results.Ok(new
+    {
+        seed,
+        simulated = batch.Simulated,
+        batchBadRate = batch.BatchBadRate,
+        slo = sloSnapshot,
+        queue
+    });
+});
+
 app.MapGet("/metrics", (
     VoucherRedemptionEngine engine,
     RaftQuorumEvaluator raft,
@@ -413,6 +453,26 @@ public sealed record RateLimitSimulateHttpRequest(
     int? RefillRatePerSecond = null,
     string? Scenario = null,
     int? ShardCount = null
+);
+
+public sealed record SloChaosEvaluateHttpRequest(
+    uint? Seed = null,
+    int? SampleCount = null,
+    long? SimTimestampMs = null,
+    double? SloTarget = null,
+    int? LatencyBudgetUs = null,
+    double? WindowHours = null,
+    double? BaseLatencyUs = null,
+    double? JitterUs = null,
+    double? PacketLossRate = null,
+    int? MaxRetries = null,
+    double? RetryTimeoutUs = null,
+    bool? NetworkPartitionActive = null,
+    double? PartitionBlastPct = null,
+    double? ThermalThrottlePct = null,
+    double? NoisyNeighborIntensity = null,
+    double? ArrivalRateRps = null,
+    double? ServiceCapacityRps = null
 );
 
 public partial class Program

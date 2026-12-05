@@ -26,6 +26,10 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      - name: Run .NET 10 xUnit Golden Parity & Distributed SRE Suite (backend)
+        working-directory: backend
+        run: dotnet test AegisPulse.sln -c Release --nologo
+
       - name: Run .NET 10 xUnit Concurrency & Kestrel Integration Suite
         working-directory: services/aegis-kernel-dotnet
         run: dotnet test AegisKernel.sln -c Release --nologo

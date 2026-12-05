@@ -2,9 +2,9 @@ export type LangMode = 'en' | 'vi';
 
 export const UI_COPY = {
   en: {
-    versionBadge: 'v7.0 · DST CHAOS ARENA',
+    versionBadge: 'WAVE 11+13 · SRE WAR-ROOM',
     headerSubtitle:
-      '700+ Retail Stores · .NET 10 Distributed SRE & Deterministic Simulation Testing',
+      '700+ Retail Stores · .NET 10 Distributed SRE & Wave 13 HDR SLO War-Room',
     licenseBtn: 'Enterprise License · 22.9M',
     licenseBtnShort: 'License',
     commandsBtn: 'Commands',
@@ -85,9 +85,9 @@ export const UI_COPY = {
     },
   },
   vi: {
-    versionBadge: 'v7.0 · ĐẤU TRƯỜNG DST',
+    versionBadge: 'WAVE 11+13 · SRE WAR-ROOM',
     headerSubtitle:
-      '700+ Siêu Thị · Kiến Trúc SRE Phân Tán .NET 10 & Kiểm Thử Mô Phỏng Xác Định',
+      '700+ Siêu Thị · Kiến Trúc SRE Phân Tán .NET 10 & SLO HDR Wave 13',
     licenseBtn: 'Bản Quyền · 22.9M',
     licenseBtnShort: 'Bản Quyền',
     commandsBtn: 'Lệnh Nhanh',

@@ -1,0 +1,280 @@
+{
+  "schemaVersion": "wave11-wave13-aegispulse-v1",
+  "project": "aegispulse-distributed-sre",
+  "description": "Shared canonical golden verification vectors asserted identically by Frontend Vitest and Backend .NET 10 xUnit.",
+  "hdrBitwiseIndexVectors": [
+    { "inputUs": 0, "expectedIndex": 0, "expectedLowestUs": 0, "expectedHighestUs": 0 },
+    { "inputUs": 255, "expectedIndex": 255, "expectedLowestUs": 255, "expectedHighestUs": 255 },
+    { "inputUs": 256, "expectedIndex": 256, "expectedLowestUs": 256, "expectedHighestUs": 257 },
+    { "inputUs": 512, "expectedIndex": 384, "expectedLowestUs": 512, "expectedHighestUs": 515 },
+    { "inputUs": 1000, "expectedIndex": 506, "expectedLowestUs": 1000, "expectedHighestUs": 1003 },
+    { "inputUs": 50000, "expectedIndex": 1219, "expectedLowestUs": 49920, "expectedHighestUs": 50175 },
+    { "inputUs": 1000000, "expectedIndex": 1780, "expectedLowestUs": 999424, "expectedHighestUs": 1003519 },
+    { "inputUs": 60000000, "expectedIndex": 2532, "expectedLowestUs": 59768832, "expectedHighestUs": 60000000 }
+  ],
+  "hdrDistributionAndMerge": {
+    "shardA": [
+      { "latencyUs": 4000, "count": 400 },
+      { "latencyUs": 12000, "count": 80 },
+      { "latencyUs": 38000, "count": 15 },
+      { "latencyUs": 180000, "count": 10 }
+    ],
+    "shardB": [
+      { "latencyUs": 4000, "count": 300 },
+      { "latencyUs": 16000, "count": 150 },
+      { "latencyUs": 45000, "count": 40 },
+      { "latencyUs": 420000, "count": 5 }
+    ],
+    "expectedMerged": {
+      "totalCount": 1000,
+      "minUs": 4000,
+      "maxUs": 420000,
+      "p50Us": 4015,
+      "p95Us": 45055,
+      "p99Us": 180223,
+      "p999Us": 420000,
+      "meanUs": 12430
+    }
+  },
+  "sloBurnRateVectors": [
+    {
+      "name": "nominal_0.5x",
+      "sloTarget": 0.999,
+      "windowHours": 720,
+      "totalRequests": 10000,
+      "badRequests": 5,
+      "expectedBurnRate": 0.5,
+      "expectedBudgetRemainingPct": 50.0,
+      "expectedTimeToExhaustionHours": 1440.0,
+      "expectedAlertSeverity": "OK"
+    },
+    {
+      "name": "exact_ieee754_drift_guard_0.86x",
+      "sloTarget": 0.999,
+      "windowHours": 720,
+      "totalRequests": 100000,
+      "badRequests": 86,
+      "expectedBurnRate": 0.86,
+      "expectedBudgetRemainingPct": 14.0,
+      "expectedAlertSeverity": "OK"
+    },
+    {
+      "name": "unit_burn_1.0x",
+      "sloTarget": 0.999,
+      "windowHours": 720,
+      "totalRequests": 10000,
+      "badRequests": 10,
+      "expectedBurnRate": 1.0,
+      "expectedBudgetRemainingPct": 0.0,
+      "expectedTimeToExhaustionHours": 720.0,
+      "expectedAlertSeverity": "OK"
+    },
+    {
+      "name": "ticket_2.0x",
+      "sloTarget": 0.999,
+      "windowHours": 720,
+      "totalRequests": 10000,
+      "badRequests": 20,
+      "expectedBurnRate": 2.0,
+      "expectedBudgetRemainingPct": 0.0,
+      "expectedTimeToExhaustionHours": 360.0,
+      "expectedAlertSeverity": "TICKET_2X"
+    },
+    {
+      "name": "page_6.0x",
+      "sloTarget": 0.999,
+      "windowHours": 720,
+      "totalRequests": 10000,
+      "badRequests": 60,
+      "expectedBurnRate": 6.0,
+      "expectedBudgetRemainingPct": 0.0,
+      "expectedTimeToExhaustionHours": 120.0,
+      "expectedAlertSeverity": "PAGE_6X"
+    },
+    {
+      "name": "critical_14.4x",
+      "sloTarget": 0.999,
+      "windowHours": 720,
+      "totalRequests": 10000,
+      "badRequests": 144,
+      "expectedBurnRate": 14.4,
+      "expectedBudgetRemainingPct": 0.0,
+      "expectedTimeToExhaustionHours": 50.0,
+      "expectedAlertSeverity": "CRITICAL_14.4X"
+    }
+  ],
+  "mttrMonotonicVector": {
+    "incidents": [
+      { "startMs": 1000, "staleRecoverMs": 900, "validRecoverMs": 4500, "expectedDurationMs": 3500 },
+      { "startMs": 10000, "staleRecoverMs": 9500, "validRecoverMs": 16500, "expectedDurationMs": 6500 }
+    ],
+    "expectedResolvedIncidents": 2,
+    "expectedTotalDowntimeMs": 10000,
+    "expectedMttrMs": 5000
+  },
+  "voucherConcurrencyRace": {
+    "voucherCode": "CONCUNG-VIP-500K",
+    "faceValueVnd": 500000,
+    "concurrentRequests": 500,
+    "initialStock": 1,
+    "protectedExpected": {
+      "approved200": 1,
+      "rejected409": 499,
+      "doubleSpends": 0,
+      "sqlQueriesExecuted": 1,
+      "invariantIntact": true
+    },
+    "naiveLeakBounds": {
+      "minDoubleSpends": 14,
+      "maxDoubleSpends": 38
+    },
+    "idempotencyFingerprints": [
+      {
+        "voucherCode": "concung-vip-500k",
+        "customerId": "cust-42",
+        "storeCode": "store-007",
+        "expectedSha256HexUpper": "3357E3A1F219D87B84DCF3BF1CA6B105757904DA1113225D6DB8576DEACC3DAB"
+      },
+      {
+        "voucherCode": "CONCUNG-VIP-500K",
+        "customerId": "cust-99",
+        "storeCode": "STORE-007",
+        "expectedSha256HexUpper": "5CB9EB63DCDF188017132848A22A32B725F6B52A6DEE50DE5A797CE48B57D7B8"
+      }
+    ]
+  },
+  "raftQuorumVectors": [
+    {
+      "name": "nominal_5_of_5",
+      "currentTerm": 42,
+      "previousLeaderId": "vn-hcm",
+      "regionStates": {
+        "vn-hcm": "ONLINE",
+        "sg-1": "ONLINE",
+        "jp-tokyo": "ONLINE",
+        "us-east": "ONLINE",
+        "eu-west": "ONLINE"
+      },
+      "expectedHasQuorum": true,
+      "expectedWriteMode": "READ_WRITE",
+      "expectedLeaderId": "vn-hcm",
+      "expectedTerm": 42,
+      "expectedSplitBrainFence": false
+    },
+    {
+      "name": "majority_3_of_5_primary_crash_failover",
+      "currentTerm": 42,
+      "previousLeaderId": "vn-hcm",
+      "regionStates": {
+        "vn-hcm": "HARD_CRASH",
+        "sg-1": "ONLINE",
+        "jp-tokyo": "ONLINE",
+        "us-east": "PARTITIONED",
+        "eu-west": "ONLINE"
+      },
+      "expectedHasQuorum": true,
+      "expectedWriteMode": "READ_WRITE",
+      "expectedLeaderId": "sg-1",
+      "expectedTerm": 43,
+      "expectedSplitBrainFence": false
+    },
+    {
+      "name": "minority_2_of_5_split_brain_fence",
+      "currentTerm": 43,
+      "previousLeaderId": "sg-1",
+      "regionStates": {
+        "vn-hcm": "HARD_CRASH",
+        "sg-1": "PARTITIONED",
+        "jp-tokyo": "PARTITIONED",
+        "us-east": "ONLINE",
+        "eu-west": "ONLINE"
+      },
+      "expectedHasQuorum": false,
+      "expectedWriteMode": "READ_ONLY_FENCE",
+      "expectedLeaderId": null,
+      "expectedTerm": 44,
+      "expectedSplitBrainFence": true
+    }
+  ],
+  "rateLimiterBurstVector": {
+    "burstIntensityRps": 600,
+    "bucketCapacity": 240,
+    "refillRatePerSecond": 200,
+    "shardCount": 25,
+    "scenario": "boundary-flash-spike",
+    "expectedClusterGatewayCapRps": 5000,
+    "expectedFixedWindowPeakRolling1s": 400,
+    "expectedFixedWindowPeakMultiplier": 2.0,
+    "expectedFixedWindowClusterPeakRps": 10000,
+    "expectedSlidingWindowMaxRolling1s": 200,
+    "expectedSlidingWindowOvershoot": 0,
+    "expectedTokenBucketOvershoot": 0,
+    "expectedTokenBucketMinTokensFloor": 0,
+    "expectedTokenBucketMaxTokensCeiling": 240
+  },
+  "circuitBreakerTransitions": {
+    "failureThreshold": 3,
+    "openCooldownMs": 10000,
+    "steps": [
+      { "action": "CHECK", "nowMs": 0, "expectedState": "Closed", "expectedAllow": true },
+      { "action": "FAIL", "nowMs": 100, "expectedState": "Closed", "expectedAllow": true },
+      { "action": "FAIL", "nowMs": 200, "expectedState": "Closed", "expectedAllow": true },
+      { "action": "FAIL", "nowMs": 300, "expectedState": "Open", "expectedAllow": false },
+      { "action": "CHECK", "nowMs": 5000, "expectedState": "Open", "expectedAllow": false },
+      { "action": "CHECK", "nowMs": 10300, "expectedState": "HalfOpen", "expectedAllow": true },
+      { "action": "FAIL", "nowMs": 10350, "expectedState": "Open", "expectedAllow": false },
+      { "action": "CHECK", "nowMs": 20400, "expectedState": "HalfOpen", "expectedAllow": true },
+      { "action": "SUCCESS", "nowMs": 20450, "expectedState": "Closed", "expectedAllow": true }
+    ]
+  },
+  "littlesLawQueueVectors": [
+    {
+      "name": "nominal_50pct",
+      "arrivalRateRps": 2500,
+      "serviceCapacityRps": 5000,
+      "expectedRho": 0.5,
+      "expectedIsSaturated": false,
+      "expectedMeanResponseMs": 0.4,
+      "expectedMeanQueueWaitMs": 0.2,
+      "expectedAvgSystemL": 1.0,
+      "expectedAvgQueueLq": 0.5,
+      "expectedRegime": "NOMINAL"
+    },
+    {
+      "name": "elevated_80pct",
+      "arrivalRateRps": 4000,
+      "serviceCapacityRps": 5000,
+      "expectedRho": 0.8,
+      "expectedIsSaturated": false,
+      "expectedMeanResponseMs": 1.0,
+      "expectedMeanQueueWaitMs": 0.8,
+      "expectedAvgSystemL": 4.0,
+      "expectedAvgQueueLq": 3.2,
+      "expectedRegime": "ELEVATED"
+    },
+    {
+      "name": "knee_warning_95pct",
+      "arrivalRateRps": 4750,
+      "serviceCapacityRps": 5000,
+      "expectedRho": 0.95,
+      "expectedIsSaturated": false,
+      "expectedMeanResponseMs": 4.0,
+      "expectedMeanQueueWaitMs": 3.8,
+      "expectedAvgSystemL": 19.0,
+      "expectedAvgQueueLq": 18.05,
+      "expectedRegime": "KNEE_WARNING"
+    },
+    {
+      "name": "saturated_104pct",
+      "arrivalRateRps": 5200,
+      "serviceCapacityRps": 5000,
+      "expectedRho": 1.04,
+      "expectedIsSaturated": true,
+      "expectedMeanResponseMs": 10000.2,
+      "expectedMeanQueueWaitMs": 10000.0,
+      "expectedAvgSystemL": 52001.04,
+      "expectedAvgQueueLq": 52000.0,
+      "expectedRegime": "SATURATED"
+    }
+  ]
+}

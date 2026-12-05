@@ -41,7 +41,7 @@ export function CommandPalette({ open, onClose, commands }: Props) {
     if (open) {
       setQuery('');
       setSelectedIdx(0);
-      setTimeout(() => inputRef.current?.focus(), 10);
+      setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 10);
     }
   }, [open]);
 
@@ -81,7 +81,7 @@ export function CommandPalette({ open, onClose, commands }: Props) {
   return (
     <div
       data-testid="command-palette-modal"
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/70 px-4 pt-[12vh] backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[#020a0d]/85 px-4 pt-[12vh]"
       role="dialog"
       aria-modal="true"
       aria-label="AegisPulse Command Palette"
