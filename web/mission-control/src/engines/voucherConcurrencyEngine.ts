@@ -117,7 +117,7 @@ export const VOUCHER_ARCHITECTURES: Record<VoucherArchitectureMode, VoucherArchi
     summary:
       'Classic TOCTOU anti-pattern: parallel checkout threads read Stock = 1 simultaneously before any write commits, leaking 14-38 double-spent vouchers.',
     summaryVi:
-      'Phan mau TOCTOU dien hinh: nhieu luong doc Stock = 1 cung luc truoc khi ghi commit, ro ri 14-38 luot doi voucher trung lap.',
+      'Phản mẫu TOCTOU điển hình: nhiều luồng đọc Stock = 1 cùng lúc trước khi ghi commit, rò rỉ 14-38 lượt đổi voucher trùng lặp.',
     tone: 'rose',
   },
   pessimistic: {
@@ -129,7 +129,7 @@ export const VOUCHER_ARCHITECTURES: Record<VoucherArchitectureMode, VoucherArchi
     summary:
       'Eliminates double-spending via serialized row locking, but queues 499 waiting SPIDs on SQL Server: p99 spikes to ~640ms and DB CPU saturates at 94%.',
     summaryVi:
-      'Triet tieu doi trung bang khoa dong tuan tu, nhung xep hang 499 ket noi tren SQL Server: p99 tang len ~640ms va CPU DB cham 94%.',
+      'Triệt tiêu đổi trùng bằng khóa dòng tuần tự, nhưng xếp hàng 499 kết nối trên SQL Server: p99 tăng lên ~640ms và CPU DB chạm 94%.',
     tone: 'amber',
   },
   'concung-lua-rowversion': {
@@ -141,7 +141,7 @@ export const VOUCHER_ARCHITECTURES: Record<VoucherArchitectureMode, VoucherArchi
     summary:
       'Single-threaded Redis Lua gate sheds 499 losing requests in sub-millisecond memory while SQL Server ROWVERSION + Dapper commits the sole winner: 0.00% leak, p99 38ms, 5,200+ RPS.',
     summaryVi:
-      'Cong Redis Lua don luong chan 499 request thua ngay tren RAM (<1ms) trong khi SQL Server ROWVERSION + Dapper ghi duy nhat 1 giao dich hop le: 0.00% ro ri, p99 38ms, 5.200+ RPS.',
+      'Cổng Redis Lua đơn luồng chặn 499 request thừa ngay trên RAM (<1ms) trong khi SQL Server ROWVERSION + Dapper ghi duy nhất 1 giao dịch hợp lệ: 0.00% rò rỉ, p99 38ms, 5.200+ RPS.',
     tone: 'emerald',
   },
 };

@@ -383,7 +383,7 @@ export function VoucherRaceArena({ lang, onOpenRateLimiter }: VoucherRaceArenaPr
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-[11px] font-semibold uppercase text-dim">
-              {isVi ? 'Menh Gia Voucher:' : 'Voucher Value:'}
+              {isVi ? 'Mệnh Giá Voucher:' : 'Voucher Value:'}
             </span>
             {[250_000, 500_000, 1_000_000].map((v) => (
               <button
@@ -403,7 +403,7 @@ export function VoucherRaceArena({ lang, onOpenRateLimiter }: VoucherRaceArenaPr
 
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-[11px] font-semibold uppercase text-dim">
-              {isVi ? 'Quy Mo Chuoi:' : 'Retail Footprint:'}
+              {isVi ? 'Quy Mô Chuỗi:' : 'Retail Footprint:'}
             </span>
             {[300, 700, 1000].map((s) => (
               <button
@@ -416,7 +416,7 @@ export function VoucherRaceArena({ lang, onOpenRateLimiter }: VoucherRaceArenaPr
                     : 'surface-chip text-dim hover:text-heading'
                 }`}
               >
-                {s} {isVi ? 'Sieu Thi' : 'Stores'}
+                {s} {isVi ? 'Siêu Thị' : 'Stores'}
               </button>
             ))}
           </div>
@@ -654,12 +654,12 @@ export function VoucherRaceArena({ lang, onOpenRateLimiter }: VoucherRaceArenaPr
               <h2 className="flex items-center gap-2 text-sm font-bold text-heading">
                 <Database className="h-4 w-4 text-cyan-500" />
                 {isVi
-                  ? 'Thac Nuoc Luong Request Dong Thoi (24 Lan Dai Dien / 500 Request)'
+                  ? 'Thác Nước Luồng Request Đồng Thời (24 Làn Đại Diện / 500 Request)'
                   : 'Animated Concurrent Request-Lane Waterfall (24 Sampled Lanes / 500 Reqs)'}
               </h2>
               <p className="mt-0.5 text-[11.5px] text-dim">
                 {isVi
-                  ? 'Quan sat truc quan thoi gian cong Redis Lua, hang doi khoa SQL va commit ROWVERSION theo tung cua hang.'
+                  ? 'Quan sát trực quan thời gian cổng Redis Lua, hàng đợi khóa SQL và commit ROWVERSION theo từng cửa hàng.'
                   : 'Visualizing per-store ingress, Redis Lua atomic gate, SQL lock wait queue, and Dapper ROWVERSION commit.'}
               </p>
             </div>
@@ -779,7 +779,7 @@ export function VoucherRaceArena({ lang, onOpenRateLimiter }: VoucherRaceArenaPr
               <h2 className="flex items-center gap-2 text-sm font-bold text-heading">
                 <Activity className="h-4 w-4 text-emerald-500" />
                 {isVi
-                  ? 'Bieu Do Phan Bo Do Tre (P50 / P95 / P99)'
+                  ? 'Biểu Đồ Phân Bố Độ Trễ (P50 / P95 / P99)'
                   : 'Live Latency Percentile Histogram (P50 / P95 / P99)'}
               </h2>
               <span className="font-mono text-[10.5px] text-dim">
@@ -851,12 +851,12 @@ export function VoucherRaceArena({ lang, onOpenRateLimiter }: VoucherRaceArenaPr
             <h2 className="flex items-center gap-2 text-sm font-bold text-heading">
               <Store className="h-4 w-4 text-cyan-500" />
               {isVi
-                ? `Bao Ve Tai Chinh Tren ${storeCount}+ Sieu Thi Ban Le`
+                ? `Bảo Vệ Tài Chính Trên ${storeCount}+ Siêu Thị Bán Lẻ`
                 : `Financial Leakage Shield Across ${storeCount}+ Retail Stores`}
             </h2>
             <p className="mt-1 text-[11.5px] text-dim">
               {isVi
-                ? 'Uoc tinh thiet hai phat sinh khi mo chien dich Flash-Sale dong loat tren toan he thong sieu thi.'
+                ? 'Ước tính thiệt hại phát sinh khi mở chiến dịch Flash-Sale đồng loạt trên toàn hệ thống siêu thị.'
                 : 'Projected direct voucher financial exposure when running simultaneous Flash-Sale campaigns nationwide.'}
             </p>
 
@@ -898,11 +898,11 @@ export function VoucherRaceArena({ lang, onOpenRateLimiter }: VoucherRaceArenaPr
           <h2 className="flex items-center gap-2 text-sm font-bold text-heading">
             <Trophy className="h-4 w-4 text-amber-500" />
             {isVi
-              ? 'Bang So Sanh Truc Dien 3 Kien Truc Xu Ly 500 Request Voucher'
+              ? 'Bảng So Sánh Trực Diện 3 Kiến Trúc Xử Lý 500 Request Voucher'
               : 'Head-to-Head 3-Architecture Production Scorecard (500 Concurrent Voucher Requests)'}
           </h2>
           <span className="font-mono text-[10.5px] text-dim">
-            {isVi ? 'Nhan vao hang bat ky de xem thac nuoc chi tiet' : 'Click any row to inspect its waterfall & histogram'}
+            {isVi ? 'Nhấn vào hàng bất kỳ để xem thác nước chi tiết' : 'Click any row to inspect its waterfall & histogram'}
           </span>
         </div>
 

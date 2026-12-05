@@ -126,7 +126,7 @@ export function SqlPlanAdvisorLab({ lang, theme }: SqlPlanAdvisorLabProps) {
               <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/40 bg-cyan-500/12 px-2.5 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-cyan-700 dark:text-cyan-300">
                 <Database className="h-3 w-3 shrink-0" />
                 {isVi
-                  ? 'AegisPulse v5.0 · TRINH MO PHONG KE HOACH THUC THI SQL SERVER & DAPPER'
+                  ? 'AEGISPULSE V5.0 · TRÌNH MÔ PHỎNG KẾ HOẠCH THỰC THI SQL SERVER & DAPPER'
                   : 'AEGISPULSE V5.0 · SQL SERVER EXECUTION PLAN & DAPPER INDEX ADVISOR'}
               </span>
               <span className="surface-chip rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-dim">
@@ -137,12 +137,12 @@ export function SqlPlanAdvisorLab({ lang, theme }: SqlPlanAdvisorLabProps) {
 
             <h1 className="mt-2 text-lg font-extrabold tracking-tight text-heading sm:text-xl">
               {isVi
-                ? 'Phan Tich Execution Plan 5 Trieu Dong: EF Core Scan vs Covering Index Dapper vs Redis Lua'
+                ? 'Phân Tích Execution Plan 5 Triệu Dòng: EF Core Scan vs Covering Index Dapper vs Redis Lua'
                 : '5,000,000-Row SQL Server Execution Plan Simulator & Covering Index Advisor'}
             </h1>
             <p className="mt-1 max-w-3xl text-xs leading-relaxed text-dim sm:text-sm">
               {isVi
-                ? 'Chuyen doi qua 3 giai doan toi uu thuc chien tai Con Cung de kiem chung cach triet tieu Clustered Index Scan 14,200 logical reads, tranh leo thang khoa TABLE va giam do tre tu 28.4 ms xuong 1.8 ms (-93.7%) roi 0.42 ms.'
+                ? 'Chuyển đổi qua 3 giai đoạn tối ưu thực chiến tại Con Cưng để kiểm chứng cách triệt tiêu Clustered Index Scan 14,200 logical reads, tránh leo thang khóa TABLE và giảm độ trễ từ 28.4 ms xuống 1.8 ms (-93.7%) rồi 0.42 ms.'
                 : 'Toggle through the 3 progressive optimization stages from Con Cung’s 700-store retail checkout: inspect how a filtered covering index + Dapper ROWVERSION CAS cuts latency from 28.4 ms to 1.8 ms (-93.7%) and Redis Lua drops burst contention to 0.42 ms with 0 SQL reads.'}
             </p>
           </div>
@@ -154,7 +154,7 @@ export function SqlPlanAdvisorLab({ lang, theme }: SqlPlanAdvisorLabProps) {
             className="surface-chip inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl border px-3.5 py-2 text-xs font-semibold text-body transition hover:border-cyan-500 hover:text-heading"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            {isVi ? 'Mac Dinh 5M Dong / 5K RPS' : 'Reset 5M Rows / 5K RPS'}
+            {isVi ? 'Mặc Định 5M Dòng / 5K RPS' : 'Reset 5M Rows / 5K RPS'}
           </button>
         </div>
 
@@ -227,7 +227,7 @@ export function SqlPlanAdvisorLab({ lang, theme }: SqlPlanAdvisorLabProps) {
           <div>
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-dim">
-                {isVi ? 'Quy Mo Bang dbo.Vouchers (So Dong)' : 'dbo.Vouchers Table Row Count'}
+                {isVi ? 'Quy Mô Bảng dbo.Vouchers (Số Dòng)' : 'dbo.Vouchers Table Row Count'}
               </span>
               <span className="font-mono font-bold text-cyan-600 dark:text-cyan-300">
                 {tableRowCount.toLocaleString()} rows
@@ -248,7 +248,7 @@ export function SqlPlanAdvisorLab({ lang, theme }: SqlPlanAdvisorLabProps) {
           <div>
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-dim">
-                {isVi ? 'Tai Dong Thoi Flash-Sale (RPS)' : 'Concurrent Flash-Sale Load (RPS)'}
+                {isVi ? 'Tải Đồng Thời Flash-Sale (RPS)' : 'Concurrent Flash-Sale Load (RPS)'}
               </span>
               <span className="font-mono font-bold text-emerald-600 dark:text-emerald-300">
                 {concurrencyRps.toLocaleString()} RPS
@@ -378,7 +378,7 @@ export function SqlPlanAdvisorLab({ lang, theme }: SqlPlanAdvisorLabProps) {
             <h2 className="flex items-center gap-2 text-sm font-bold text-heading">
               <Layers className="h-4 w-4 text-cyan-500" />
               {isVi
-                ? 'So Do Cay Toan Tu Thuc Thi SQL Server (SVG Interactive Operator Tree)'
+                ? 'Sơ Đồ Cây Toán Tử Thực Thi SQL Server (SVG Interactive Operator Tree)'
                 : 'Interactive SQL Server Query Execution Operator Tree (Click Any Operator)'}
             </h2>
             <p className="mt-0.5 text-xs text-dim">{plan.subtitle}</p>
@@ -713,11 +713,11 @@ export function SqlPlanAdvisorLab({ lang, theme }: SqlPlanAdvisorLabProps) {
         <div className="surface-panel min-w-0 rounded-2xl border p-4 sm:p-5 lg:col-span-5">
           <h3 className="flex items-center gap-2 text-sm font-bold text-heading">
             <Lock className="h-4 w-4 text-emerald-500" />
-            {isVi ? 'Bang Doi Chieu 3 Giai Doan Toi Uu' : '3-Stage Optimization Delta Matrix'}
+            {isVi ? 'Bảng Đối Chiếu 3 Giai Đoạn Tối Ưu' : '3-Stage Optimization Delta Matrix'}
           </h3>
           <p className="mt-1 text-xs text-dim">
             {isVi
-              ? 'So sanh truc tiep do tre, so trang doc 8KB va bo nho managed heap.'
+              ? 'So sánh trực tiếp độ trễ, số trang đọc 8KB và bộ nhớ managed heap.'
               : 'Direct comparison at your selected table row volume and flash-sale RPS.'}
           </p>
 
@@ -775,7 +775,7 @@ export function SqlPlanAdvisorLab({ lang, theme }: SqlPlanAdvisorLabProps) {
             <h3 className="flex items-center gap-2 text-sm font-bold text-heading">
               <Code2 className="h-4 w-4 text-cyan-500" />
               {isVi
-                ? 'Ma T-SQL Covering Index & .NET 10 Dapper Tu Dong Sinh'
+                ? 'Mã T-SQL Covering Index & .NET 10 Dapper Tự Động Sinh'
                 : 'Auto-Generated T-SQL Covering Index DDL & .NET 10 Dapper Implementation'}
             </h3>
 

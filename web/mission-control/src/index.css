@@ -73,7 +73,6 @@
       radial-gradient(ellipse 50% 34% at 88% 12%, var(--glow-b), transparent),
       radial-gradient(var(--grid-dot) 1px, transparent 1px);
     background-size: 100% 100%, 100% 100%, 28px 28px;
-    transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms cubic-bezier(0.22, 1, 0.36, 1);
     overflow-x: clip;
   }
 

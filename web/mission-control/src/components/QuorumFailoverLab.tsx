@@ -99,7 +99,7 @@ export function QuorumFailoverLab({ lang, theme }: QuorumFailoverLabProps) {
 
               <h1 className="mt-1.5 text-lg font-extrabold tracking-tight text-heading sm:text-xl">
                 {isVi
-                  ? 'Phong Lab Raft Quorum 5 Vung & Khoa Ghi Chong Split-Brain'
+                  ? 'Phòng Lab Raft Quorum 5 Vùng & Khóa Ghi Chống Split-Brain'
                   : '5-Region Raft Quorum & Split-Brain Failover Lab'}
               </h1>
               <p className="mt-1 text-xs leading-relaxed text-body sm:text-sm">
@@ -241,12 +241,12 @@ export function QuorumFailoverLab({ lang, theme }: QuorumFailoverLabProps) {
               <h2 className="flex items-center gap-2 text-sm font-bold text-heading">
                 <Globe className="h-4 w-4 text-cyan-500" />
                 {isVi
-                  ? 'So Do Luoi Raft 5 Vung (Nhấp Node De Chuyen ONLINE / PARTITIONED / HARD CRASH)'
+                  ? 'Sơ Đồ Lưới Raft 5 Vùng (Nhấp Node Để Chuyển ONLINE / PARTITIONED / HARD CRASH)'
                   : 'Interactive SVG 5-Region Mesh Topology (Click Any Node to Cycle State)'}
               </h2>
               <p className="mt-0.5 text-xs text-dim">
                 {isVi
-                  ? 'Click truc tiep tung vung de mo phong đut cap hoac sập trung tâm du lieu; < 3/5 node sống sẽ tụ dong kich hoat READ_ONLY_FENCE.'
+                  ? 'Nhấp trực tiếp từng vùng để mô phỏng đứt cáp hoặc sập trung tâm dữ liệu; dưới 3/5 node hoạt động sẽ tự động kích hoạt READ_ONLY_FENCE.'
                   : 'Click any region node to cycle ONLINE -> PARTITIONED -> HARD CRASH. Dropping below 3/5 online triggers READ_ONLY_FENCE immediately.'}
               </p>
             </div>
@@ -503,11 +503,11 @@ export function QuorumFailoverLab({ lang, theme }: QuorumFailoverLabProps) {
         <div className="min-w-0 space-y-4 lg:col-span-5">
           <div className="surface-panel rounded-2xl border p-4">
             <h3 className="text-sm font-bold text-heading">
-              {isVi ? 'Dieu Khien Trang Thai 5 Vung' : 'Per-Region Fault Injection Controls'}
+              {isVi ? 'Điều Khiển Trạng Thái 5 Vùng' : 'Per-Region Fault Injection Controls'}
             </h3>
             <p className="mt-0.5 text-xs text-dim">
               {isVi
-                ? 'Chon truc tiep ONLINE, PARTITIONED hoac HARD CRASH cho tung vung.'
+                ? 'Chọn trực tiếp ONLINE, PARTITIONED hoặc HARD CRASH cho từng vùng.'
                 : 'Set any region directly to ONLINE, PARTITIONED, or HARD CRASH.'}
             </p>
 
@@ -579,7 +579,7 @@ export function QuorumFailoverLab({ lang, theme }: QuorumFailoverLabProps) {
           {/* Live Raft Election & Split-Brain Audit Feed */}
           <div className="surface-panel rounded-2xl border p-4">
             <h3 className="text-xs font-bold uppercase tracking-wider text-dim">
-              {isVi ? 'Nhat Ky Bau Chon Raft & Khoa Split-Brain' : 'Raft Election & Split-Brain Audit Log'}
+              {isVi ? 'Nhật Ký Bầu Chọn Raft & Khóa Split-Brain' : 'Raft Election & Split-Brain Audit Log'}
             </h3>
             <div className="mt-2.5 max-h-44 space-y-1.5 overflow-y-auto pr-1">
               {lab.auditLog.map((evt) => (

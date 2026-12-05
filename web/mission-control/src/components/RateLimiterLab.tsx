@@ -201,7 +201,7 @@ export function RateLimiterLab({ lang, theme }: RateLimiterLabProps) {
               <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-cyan-700 dark:text-cyan-300">
                 <Gauge className="h-3 w-3 shrink-0" />
                 {isVi
-                  ? 'AEGISPULSE V6.0 · CONG GIOI HAN LUU LUONG 5,000 RPS'
+                  ? 'AEGISPULSE V6.0 · CỔNG GIỚI HẠN LƯU LƯỢNG 5,000 RPS'
                   : 'AEGISPULSE V6.0 · 5,000 RPS GATEWAY BACKPRESSURE LAB'}
               </span>
               <span className="surface-chip rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-dim">
@@ -212,12 +212,12 @@ export function RateLimiterLab({ lang, theme }: RateLimiterLabProps) {
 
             <h1 className="mt-2.5 text-xl font-bold tracking-tight text-heading sm:text-2xl">
               {isVi
-                ? 'Phong Lab Rate-Limiter: Fixed Window vs Token Bucket vs Redis Sliding-Window'
+                ? 'Phòng Lab Rate-Limiter: Fixed Window vs Token Bucket vs Redis Sliding-Window'
                 : 'Token-Bucket vs Sliding-Window Log Rate-Limiter & Backpressure Lab'}
             </h1>
             <p className="mt-1.5 max-w-3xl text-xs leading-relaxed text-dim sm:text-sm">
               {isVi
-                ? 'Mo phong dot bung no voucher flash-sale 5,000 RPS qua ranh gioi giay co dinh de chung minh lo hong tran 2x cua Fixed Window, kha nang hap thu dot bien muot ma cua Token Bucket va co che khoa tran tuyet doi 0 overshoot cua Redis Sliding-Window Log.'
+                ? 'Mô phỏng đợt bùng nổ voucher flash-sale 5,000 RPS qua ranh giới giây cố định để chứng minh lỗ hổng tràn 2x của Fixed Window, khả năng hấp thụ đột biến mượt mà của Token Bucket và cơ chế khóa trần tuyệt đối 0 overshoot của Redis Sliding-Window Log.'
                 : 'Stress-test a 5,000 RPS retail voucher flash-sale gateway across a 20-second timeline: expose Fixed-Window 2x boundary overshoot leaks, tune Token-Bucket burst absorption, and verify Redis Sliding-Window Log enforcing 0 overshoot with RFC Retry-After backpressure.'}
             </p>
           </div>
@@ -233,10 +233,10 @@ export function RateLimiterLab({ lang, theme }: RateLimiterLabProps) {
               <Flame className="h-3.5 w-3.5 shrink-0" />
               {isSweeping
                 ? isVi
-                  ? 'Dang Ban Dot Bung No 2x...'
+                  ? 'Đang Bắn Đợt Bùng Nổ 2x...'
                   : 'Firing 2x Boundary Spike...'
                 : isVi
-                  ? 'Ban Dot Flash-Sale 2x Ranh Gioi'
+                  ? 'Bắn Đợt Flash-Sale 2x Ranh Giới'
                   : 'Fire 2x Boundary Flash-Sale Spike'}
             </button>
 
@@ -247,7 +247,7 @@ export function RateLimiterLab({ lang, theme }: RateLimiterLabProps) {
               className="surface-chip inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold text-body transition hover:border-cyan-500 hover:text-heading"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              <span>{isVi ? 'Mac Dinh' : 'Reset'}</span>
+              <span>{isVi ? 'Mặc Định' : 'Reset'}</span>
             </button>
           </div>
         </div>
@@ -258,22 +258,22 @@ export function RateLimiterLab({ lang, theme }: RateLimiterLabProps) {
           <div className="lg:col-span-4">
             <div className="flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-dim">
               <Activity className="h-3.5 w-3.5 text-cyan-500" />
-              {isVi ? 'Kich Ban Luu Luong 20 Giay' : '20-Second Traffic Profile'}
+              {isVi ? 'Kịch Bản Lưu Lượng 20 Giây' : '20-Second Traffic Profile'}
             </div>
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {(
                 [
                   {
                     id: 'boundary-flash-spike',
-                    label: isVi ? 'Dot 2x Ranh Gioi' : '2x Boundary Spike',
+                    label: isVi ? 'Đợt 2x Ranh Giới' : '2x Boundary Spike',
                   },
                   {
                     id: 'sustained-wave',
-                    label: isVi ? 'Song Flash-Sale Dai' : 'Sustained Wave',
+                    label: isVi ? 'Sóng Flash-Sale Dài' : 'Sustained Wave',
                   },
                   {
                     id: 'organic-pos',
-                    label: isVi ? 'POS Binh Thuong' : 'Organic POS',
+                    label: isVi ? 'POS Bình Thường' : 'Organic POS',
                   },
                 ] as const
               ).map((item) => (
@@ -579,7 +579,7 @@ export function RateLimiterLab({ lang, theme }: RateLimiterLabProps) {
               </h2>
               <p className="mt-0.5 text-xs text-dim">
                 {isVi
-                  ? 'Di chuot hoac nhap vao tung cot 0.5s de kiem tra chi tiet HTTP 200, HTTP 429, luong vuot ranh gioi va muc binh Token.'
+                  ? 'Di chuột hoặc nhấp vào từng cột 0.5s để kiểm tra chi tiết HTTP 200, HTTP 429, lượng vượt ranh giới và mức bình Token.'
                   : 'Hover or click any 500ms bar to inspect rolling 1-second traffic, Token Tank depth, and HTTP 429 Retry-After headers.'}
               </p>
             </div>
@@ -1067,12 +1067,12 @@ X-Boundary-Overshoot: 0`}
             <h2 className="flex items-center gap-2 text-sm font-bold text-heading sm:text-base">
               <Code2 className="h-4 w-4 text-cyan-500" />
               {isVi
-                ? 'Ma Nguon Production (.NET 10 AddRateLimiter & Redis Lua EVALSHA)'
+                ? 'Mã Nguồn Production (.NET 10 AddRateLimiter & Redis Lua EVALSHA)'
                 : 'Copyable Production Implementation (.NET 10 AddRateLimiter & Redis Lua)'}
             </h2>
             <p className="mt-0.5 text-xs text-dim">
               {isVi
-                ? 'Tu dong cap nhat TokenLimit va PermitLimit theo thong so thanh truot hien tai.'
+                ? 'Tự động cập nhật TokenLimit và PermitLimit theo thông số thanh trượt hiện tại.'
                 : 'Live-parameterized from your active Bucket Capacity and Refill Rate settings.'}
             </p>
           </div>

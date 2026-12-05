@@ -385,6 +385,7 @@ export function DstChaosArenaCanvas({
   const initSlo = useMemo(() => seedInitialSloEngine(), []);
   const sloEngineRef = useRef<ChaosSloStressEngine>(initSlo.engine);
   const heatmapSlicesRef = useRef<HdrHeatmapBin[][]>(initSlo.slices);
+  const heatmapRevRef = useRef<number>(1);
   const burnHistoryRef = useRef<number[]>(initSlo.burnHistory);
   const sloClockMsRef = useRef<number>(initSlo.simClockMs);
   const stormFlashRef = useRef<number>(0);
@@ -524,6 +525,7 @@ export function DstChaosArenaCanvas({
       sliceEngine.simulateBatch(Math.max(180, burstSamples), sloClockMsRef.current);
       const nextSlices = [...heatmapSlicesRef.current.slice(-(HEATMAP_SLICES - 1)), sliceEngine.getHeatmapBins(HEATMAP_BINS)];
       heatmapSlicesRef.current = nextSlices;
+      heatmapRevRef.current += 1;
 
       const snap = sloEngineRef.current.getSnapshot();
       burnHistoryRef.current = [...burnHistoryRef.current.slice(-(BURN_HISTORY_LEN - 1)), snap.burnRate];
@@ -702,14 +704,20 @@ export function DstChaosArenaCanvas({
     if (rect.width <= 0 || rect.height <= 0) return null;
     const relX = (clientX - rect.left) / rect.width;
     const relY = (clientY - rect.top) / rect.height;
-    const topoFrac = 0.635;
+    const isCompactView = rect.width < 540;
+    const topoFrac = isCompactView ? 0.65 : 0.635;
     // Account for centered zoom transform
     const zoom = uiRef.current.zoomScale;
     const unzoomedX = (relX - 0.5) / zoom + 0.5;
     const unzoomedY = (relY - 0.5) / zoom + 0.5;
+    const topoPxH = rect.height * topoFrac;
+    const pyInCanvas = unzoomedY * rect.height;
+    const mappedTopoY = isCompactView
+      ? ((pyInCanvas - 42) / Math.max(80, topoPxH - 96)) * DST_CANVAS_H
+      : (unzoomedY / topoFrac) * DST_CANVAS_H;
     return {
       topoX: unzoomedX * DST_CANVAS_W,
-      topoY: (unzoomedY / topoFrac) * DST_CANVAS_H,
+      topoY: mappedTopoY,
       inTopo: unzoomedY >= 0 && unzoomedY <= topoFrac,
       inHeatmap: unzoomedY > topoFrac && unzoomedX <= 0.62,
       relX: unzoomedX,
@@ -823,6 +831,7 @@ export function DstChaosArenaCanvas({
     let backdropW = 0;
     let backdropH = 0;
     let backdropDark = uiRef.current.theme === 'dark';
+    let lastThermalKey = '';
 
     let rafId = 0;
     let paceTimerId = 0;
@@ -943,12 +952,14 @@ export function DstChaosArenaCanvas({
         (displayPartitionWall ? 1.5 : 0);
       const chaosIntensity = Math.min(1, chaosCount / 3.5);
 
-      const topoH = h * 0.635;
+      const isCompact = w < 540;
+      const topoH = h * (isCompact ? 0.65 : 0.635);
       const sx = w / DST_CANVAS_W;
       const sy = topoH / DST_CANVAS_H;
       const isoScale = Math.min(sx, sy);
       const mapX = (lx: number) => lx * sx;
-      const mapY = (ly: number) => ly * sy;
+      const mapY = (ly: number) =>
+        isCompact ? 42 + (ly / DST_CANVAS_H) * Math.max(80, topoH - 96) : ly * sy;
 
       let drawCalls = 0;
       let totalTriangles = 0;
@@ -1062,9 +1073,9 @@ export function DstChaosArenaCanvas({
       // Layer 4: Data-Fabric Backbone Lines (Leader -> Redis Lua Fence & SQL RowVersion)
       const activeLeaderNode = displayLeaderId ? nodeMap.get(displayLeaderId) : null;
       const redisX = mapX(REDIS_FENCE_ANCHOR.x);
-      const redisY = mapY(REDIS_FENCE_ANCHOR.y + 8);
+      const redisY = isCompact ? 19 : mapY(REDIS_FENCE_ANCHOR.y + 8);
       const sqlX = mapX(SQL_ROWVERSION_ANCHOR.x);
-      const sqlY = mapY(SQL_ROWVERSION_ANCHOR.y - 6);
+      const sqlY = isCompact ? topoH - 18 : mapY(SQL_ROWVERSION_ANCHOR.y - 6);
 
       if (activeLeaderNode) {
         c.save();
@@ -1079,16 +1090,22 @@ export function DstChaosArenaCanvas({
               : 'rgba(244, 63, 94, 0.65)';
         c.beginPath();
         c.moveTo(mapX(activeLeaderNode.x), mapY(activeLeaderNode.y));
-        c.lineTo(redisX, redisY + 18 * isoScale);
+        c.lineTo(redisX, redisY + (isCompact ? 15 : 18 * isoScale));
         c.moveTo(mapX(activeLeaderNode.x), mapY(activeLeaderNode.y));
-        c.lineTo(sqlX, sqlY - 18 * isoScale);
+        c.lineTo(sqlX, sqlY - (isCompact ? 15 : 18 * isoScale));
         c.stroke();
         c.restore();
         drawCalls += 1;
       }
 
-      // Layer 5: 10 Full-Mesh Curved Network Links (Batched by status!)
+      // Layer 5: 10 Full-Mesh Curved Network Links (Curves drawn BEFORE particles; badges deferred to Layer 11!)
       const hover = hoverRef.current;
+      const deferredLinkBadges: Array<{
+        x: number;
+        y: number;
+        kind: 'SEVERED' | 'DEGRADED' | 'HEALTHY';
+        label: string;
+      }> = [];
       for (const link of displayLinks) {
         const a = nodeMap.get(link.from);
         const b = nodeMap.get(link.to);
@@ -1140,36 +1157,15 @@ export function DstChaosArenaCanvas({
 
         const mid = evaluateQuadraticBezier({ x: ax, y: ay }, { x: cxPt, y: cyPt }, { x: bx, y: by }, 0.5);
         if (link.status === 'SEVERED') {
-          c.save();
-          c.beginPath();
-          c.arc(mid.x, mid.y, 12 * isoScale, 0, Math.PI * 2);
-          c.fillStyle = isDark ? '#2a0913' : '#ffe4e6';
-          c.fill();
-          c.strokeStyle = '#f43f5e';
-          c.lineWidth = 1.6;
-          c.stroke();
-          drawVectorScissors(c, mid.x, mid.y, isDark ? '#fda4af' : '#e11d48');
-          c.restore();
+          deferredLinkBadges.push({ x: mid.x, y: mid.y, kind: 'SEVERED', label: '' });
         } else if (link.status === 'DEGRADED' || isHovered || isLeaderLink) {
-          c.save();
           const label = link.status === 'DEGRADED' ? `+${link.effectiveLatencyMs}ms` : `${link.effectiveLatencyMs}ms`;
-          const bw = label.length * 6.2 + 12;
-          drawRoundedRect(c, mid.x - bw / 2, mid.y - 8.5, bw, 17, 5);
-          c.fillStyle = link.status === 'DEGRADED'
-            ? isDark ? 'rgba(69, 39, 5, 0.92)' : 'rgba(254, 243, 199, 0.96)'
-            : isDark ? 'rgba(5, 24, 28, 0.88)' : 'rgba(255, 255, 255, 0.92)';
-          c.fill();
-          c.strokeStyle = link.status === 'DEGRADED' ? '#f59e0b' : 'rgba(45, 212, 191, 0.42)';
-          c.lineWidth = 1;
-          c.stroke();
-          c.fillStyle = link.status === 'DEGRADED'
-            ? isDark ? '#fde68a' : '#b45309'
-            : isDark ? '#99f6e4' : '#0f766e';
-          c.font = '700 8.5px "JetBrains Mono", Consolas, monospace';
-          c.textAlign = 'center';
-          c.textBaseline = 'middle';
-          c.fillText(label, mid.x, mid.y + 0.5);
-          c.restore();
+          deferredLinkBadges.push({
+            x: mid.x,
+            y: mid.y,
+            kind: link.status === 'DEGRADED' ? 'DEGRADED' : 'HEALTHY',
+            label,
+          });
         }
       }
       drawCalls += 3;
@@ -1178,8 +1174,8 @@ export function DstChaosArenaCanvas({
       // Layer 6: Blazing Vertical Crimson Network Partition Wall
       if (displayPartitionWall) {
         const wallX = mapX(PARTITION_WALL_X);
-        const wallTop = mapY(56);
-        const wallBot = mapY(356);
+        const wallTop = isCompact ? 38 : mapY(56);
+        const wallBot = isCompact ? topoH - 36 : mapY(356);
         const wallCy = (wallTop + wallBot) * 0.5;
         c.save();
         const aura = c.createLinearGradient(wallX - 26, 0, wallX + 26, 0);
@@ -1206,90 +1202,22 @@ export function DstChaosArenaCanvas({
         }
         c.stroke();
 
-        drawRoundedRect(c, wallX - 104, wallCy - 14, 208, 28, 8);
+        const pwW = isCompact ? 156 : 208;
+        drawRoundedRect(c, wallX - pwW / 2, wallCy - 14, pwW, 28, 8);
         c.fillStyle = isDark ? '#2d0713' : '#ffe4e6';
         c.fill();
         c.strokeStyle = '#ff2a55';
         c.lineWidth = 1.6;
         c.stroke();
-        drawVectorScissors(c, wallX - 84, wallCy, isDark ? '#fda4af' : '#e11d48');
+        drawVectorScissors(c, wallX - pwW / 2 + 18, wallCy, isDark ? '#fda4af' : '#e11d48');
         c.fillStyle = isDark ? '#ffe4e6' : '#9f1239';
-        c.font = '800 10px "JetBrains Mono", Consolas, monospace';
+        c.font = isCompact ? '800 8.5px "JetBrains Mono", Consolas, monospace' : '800 10px "JetBrains Mono", Consolas, monospace';
         c.textAlign = 'center';
         c.textBaseline = 'middle';
         c.fillText('PARTITION WALL · 2v3', wallX + 10, wallCy);
         c.restore();
         drawCalls += 2;
       }
-
-      // Layer 7: Central Redis Lua Atomic Fence (Top) & SQL Server ROWVERSION WAL (Bottom) w/ Contact Shadows
-      c.save();
-      const isCompact = w < 540;
-      const hubW = isCompact ? Math.min(238, w * 0.68) : Math.min(286, w * 0.30);
-      const hubH = isCompact ? 34 : Math.max(36, 40 * isoScale);
-      const isAegis = displayEngine === 'AEGIS_LUA_WAL' && !cv.redisFailover;
-      const isNaive = displayEngine === 'NAIVE_RMW';
-
-      // Contact shadows beneath hubs
-      c.drawImage(sprites.shadowDisc, redisX - hubW * 0.52, redisY - hubH * 0.32, hubW * 1.04, hubH * 1.15);
-      c.drawImage(sprites.shadowDisc, sqlX - hubW * 0.52, sqlY - hubH * 0.32, hubW * 1.04, hubH * 1.15);
-
-      // Redis Lua Hub
-      drawRoundedRect(c, redisX - hubW / 2, redisY - hubH / 2, hubW, hubH, 9);
-      c.fillStyle = isDark
-        ? isNaive ? 'rgba(69, 10, 26, 0.92)' : cv.redisFailover ? 'rgba(69, 34, 6, 0.92)' : 'rgba(5, 32, 32, 0.94)'
-        : isNaive ? '#fff1f2' : '#f0fdfa';
-      c.fill();
-      c.strokeStyle = isNaive ? '#f43f5e' : isAegis ? '#10b981' : '#f59e0b';
-      c.lineWidth = 1.8;
-      c.stroke();
-
-      c.fillStyle = isDark ? '#f0fdfa' : '#062c2b';
-      c.font = isCompact ? '800 8.5px "JetBrains Mono", Consolas, monospace' : '800 10px "JetBrains Mono", Consolas, monospace';
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText(isCompact ? 'REDIS LUA FENCE' : 'REDIS LUA LOCK CONTENTION FENCE', redisX, redisY - 6.5);
-      c.font = isCompact ? '700 8px "JetBrains Mono", Consolas, monospace' : '700 9px "JetBrains Mono", Consolas, monospace';
-      c.fillStyle = isNaive
-        ? isDark ? '#fda4af' : '#be123c'
-        : isAegis ? (isDark ? '#6ee7b7' : '#047857') : isDark ? '#fde68a' : '#b45309';
-      c.fillText(
-        isNaive
-          ? 'BYPASSED · RMW RACE'
-          : cv.redisFailover
-            ? 'FAILOVER · SQL CAS'
-            : isAegis
-              ? `T${displayFencingEpoch} · 499x 409 SHED · 0 LEAKS`
-              : `SQL CAS · EPOCH T${displayFencingEpoch}`,
-        redisX,
-        redisY + 7.5
-      );
-
-      // SQL Server ROWVERSION Hub
-      const hasLeak = displayMetrics.doubleSpendLeaks > 0;
-      drawRoundedRect(c, sqlX - hubW / 2, sqlY - hubH / 2, hubW, hubH, 9);
-      c.fillStyle = isDark
-        ? hasLeak ? 'rgba(76, 5, 25, 0.94)' : 'rgba(6, 26, 32, 0.94)'
-        : hasLeak ? '#fff1f2' : '#f8fafc';
-      c.fill();
-      c.strokeStyle = hasLeak ? '#ff2a55' : '#14b8a6';
-      c.lineWidth = hasLeak ? 2.2 : 1.6;
-      c.stroke();
-
-      c.fillStyle = isDark ? '#f0fdfa' : '#062c2b';
-      c.font = isCompact ? '800 8.5px "JetBrains Mono", Consolas, monospace' : '800 10px "JetBrains Mono", Consolas, monospace';
-      c.fillText(isCompact ? 'SQL ROWVERSION WAL' : 'SQL SERVER ROWVERSION LEDGER', sqlX, sqlY - 6.5);
-      c.font = isCompact ? '700 8px "JetBrains Mono", Consolas, monospace' : '700 9px "JetBrains Mono", Consolas, monospace';
-      c.fillStyle = hasLeak ? (isDark ? '#ff8fa3' : '#be123c') : isDark ? '#5eead4' : '#0f766e';
-      c.fillText(
-        hasLeak
-          ? `BREACH +${displayMetrics.doubleSpendLeaks} LEAKS · T${displayTerm}`
-          : `ROWVER ${formatRowVersionHex(displayRowVersion)} · T${displayTerm} · 1x 200`,
-        sqlX,
-        sqlY + 7.5
-      );
-      c.restore();
-      drawCalls += 2;
 
       // Layer 8: Shockwave Rings
       if (!scrubSnap && liveState.shockwaves.length > 0) {
@@ -1316,7 +1244,7 @@ export function DstChaosArenaCanvas({
         totalTriangles += liveState.shockwaves.length * 18;
       }
 
-      // Layer 9: GPU-Batched Luminous Packet Particles (Pre-rendered Sprite Atlas!)
+      // Layer 9: GPU-Batched Luminous Packet Particles (Rendered BEHIND nodes, latency pills & central hubs!)
       if (!scrubSnap && liveState.packets.length > 0) {
         c.save();
         for (const pkt of liveState.packets) {
@@ -1354,7 +1282,9 @@ export function DstChaosArenaCanvas({
           c.stroke();
 
           // Sprite glow drawImage (zero radial gradient alloc!)
-          const drawSize = (pkt.kind === 'DOUBLE_SPEND_LEAK' ? 22 : pkt.kind === 'VOUCHER_COMMITTED_200' ? 19 : 15) * Math.max(0.85, isoScale);
+          const drawSize =
+            (pkt.kind === 'DOUBLE_SPEND_LEAK' ? 22 : pkt.kind === 'VOUCHER_COMMITTED_200' ? 19 : 15) *
+            Math.max(isCompact ? 0.65 : 0.85, isoScale);
           c.drawImage(sprite, head.x - drawSize / 2, head.y - drawSize / 2, drawSize, drawSize);
         }
         c.restore();
@@ -1363,7 +1293,7 @@ export function DstChaosArenaCanvas({
       }
 
       // Layer 10: 5 Sculpted Hexagonal Regional Raft Citadels (w/ Contact Shadow Discs!)
-      const hexR = Math.max(28, 38 * isoScale);
+      const hexR = isCompact ? 20 : Math.max(28, 38 * isoScale);
       for (const node of displayNodes) {
         const nx = mapX(node.x);
         const ny = mapY(node.y);
@@ -1390,10 +1320,10 @@ export function DstChaosArenaCanvas({
               : isFencedStale
                 ? '#f59e0b'
                 : '#a78bfa';
-          c.lineWidth = 2;
-          c.setLineDash([14, 10]);
+          c.lineWidth = isCompact ? 1.5 : 2;
+          c.setLineDash([12, 8]);
           c.beginPath();
-          c.arc(0, 0, hexR + 7, 0, Math.PI * 2);
+          c.arc(0, 0, hexR + (isCompact ? 4 : 7), 0, Math.PI * 2);
           c.stroke();
           c.restore();
         }
@@ -1403,54 +1333,63 @@ export function DstChaosArenaCanvas({
         c.fillStyle = pal.fill;
         c.fill();
         c.strokeStyle = pal.stroke;
-        c.lineWidth = isLeader || isFencedStale ? 2.6 : 1.9;
+        c.lineWidth = isLeader || isFencedStale ? 2.4 : 1.8;
         c.stroke();
 
         // Inner machined bezel
-        drawHexagonPath(c, nx, ny, hexR - 6);
+        drawHexagonPath(c, nx, ny, hexR - (isCompact ? 4 : 6));
         c.strokeStyle = isDark ? 'rgba(153, 246, 228, 0.14)' : 'rgba(15, 118, 110, 0.12)';
         c.lineWidth = 1;
         c.stroke();
 
         // Status glyph
         if (isLeader) drawVectorCrown(c, nx, ny - hexR * 0.48, '#34d399');
-        else if (isCrashed) drawVectorCross(c, nx, ny - hexR * 0.46, 5.5, '#fb7185');
+        else if (isCrashed) drawVectorCross(c, nx, ny - hexR * 0.46, isCompact ? 4 : 5.5, '#fb7185');
         else {
           c.beginPath();
-          c.arc(nx, ny - hexR * 0.48, 3.2, 0, Math.PI * 2);
+          c.arc(nx, ny - hexR * 0.48, isCompact ? 2.4 : 3.2, 0, Math.PI * 2);
           c.fillStyle = pal.stroke;
           c.fill();
         }
 
         // Region Code
         c.fillStyle = isCrashed ? (isDark ? '#94a3b8' : '#64748b') : isDark ? '#f0fdfa' : '#042f2e';
-        c.font = `800 ${Math.max(9.5, Math.round(10.5 * isoScale))}px "JetBrains Mono", Consolas, monospace`;
+        c.font = isCompact
+          ? '800 7.5px "JetBrains Mono", Consolas, monospace'
+          : `800 ${Math.max(9.5, Math.round(10.5 * isoScale))}px "JetBrains Mono", Consolas, monospace`;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
-        c.fillText(node.id, nx, ny - 2);
+        c.fillText(node.id, nx, ny - (isCompact ? 1 : 2));
 
         // Role Badge
         const roleLabel = isCandidate ? `VOTE ${node.votesReceived.length}/3` : pal.label;
-        const bw = Math.max(50, roleLabel.length * 5.8 + 10);
-        drawRoundedRect(c, nx - bw / 2, ny + 7, bw, 14, 4);
+        const bw = isCompact ? Math.max(38, roleLabel.length * 4.4 + 6) : Math.max(50, roleLabel.length * 5.8 + 10);
+        const bh = isCompact ? 11 : 14;
+        drawRoundedRect(c, nx - bw / 2, ny + (isCompact ? 5 : 7), bw, bh, 3.5);
         c.fillStyle = pal.badgeBg;
         c.fill();
         c.fillStyle = pal.badgeText;
-        c.font = '700 8px "JetBrains Mono", Consolas, monospace';
-        c.fillText(roleLabel, nx, ny + 14.5);
+        c.font = isCompact ? '700 6.5px "JetBrains Mono", Consolas, monospace' : '700 8px "JetBrains Mono", Consolas, monospace';
+        c.fillText(roleLabel, nx, ny + (isCompact ? 10.8 : 14.5));
 
-        // Term + Commit Pill beneath hexagon
-        const metaText = isCrashed ? `OFF · T${node.term}` : `T${node.term} · #${node.commitIndex}`;
-        const mw = Math.max(76, metaText.length * 6 + 12);
-        drawRoundedRect(c, nx - mw / 2, ny + hexR + 4, mw, 17, 5);
-        c.fillStyle = isDark ? 'rgba(4, 18, 22, 0.94)' : 'rgba(255, 255, 255, 0.95)';
+        // Term + Commit Pill beneath hexagon (compact geometry guarantees >28px air gap above SQL WAL hub!)
+        const metaText = isCrashed
+          ? `OFF·T${node.term}`
+          : isCompact
+            ? `T${node.term}·#${node.commitIndex}`
+            : `T${node.term} · #${node.commitIndex}`;
+        const mw = isCompact ? Math.max(52, metaText.length * 4.8 + 8) : Math.max(76, metaText.length * 6 + 12);
+        const mh = isCompact ? 13 : 17;
+        const pillY = ny + hexR + (isCompact ? 2.5 : 4);
+        drawRoundedRect(c, nx - mw / 2, pillY, mw, mh, 4.5);
+        c.fillStyle = isDark ? 'rgba(4, 18, 22, 0.96)' : 'rgba(255, 255, 255, 0.97)';
         c.fill();
         c.strokeStyle = isCrashed ? 'rgba(244, 63, 94, 0.55)' : 'rgba(20, 184, 166, 0.35)';
         c.lineWidth = 1;
         c.stroke();
         c.fillStyle = isCrashed ? (isDark ? '#fda4af' : '#be123c') : isDark ? '#ccfbf1' : '#115e59';
-        c.font = '700 8.8px "JetBrains Mono", Consolas, monospace';
-        c.fillText(metaText, nx, ny + hexR + 13);
+        c.font = isCompact ? '700 7.2px "JetBrains Mono", Consolas, monospace' : '700 8.8px "JetBrains Mono", Consolas, monospace';
+        c.fillText(metaText, nx, pillY + mh / 2 + 0.3);
 
         // Leak or Crash alert pill above citadel
         if (node.leakCount > 0) {
@@ -1465,6 +1404,109 @@ export function DstChaosArenaCanvas({
       }
       drawCalls += 5;
       totalTriangles += 600;
+
+      // Layer 11: Crisp Foreground Link Latency Pills & Central Redis/SQL Signboards (ALWAYS ABOVE particles!)
+      for (const badge of deferredLinkBadges) {
+        c.save();
+        if (badge.kind === 'SEVERED') {
+          c.beginPath();
+          c.arc(badge.x, badge.y, (isCompact ? 9 : 12) * Math.max(0.8, isoScale), 0, Math.PI * 2);
+          c.fillStyle = isDark ? '#2a0913' : '#ffe4e6';
+          c.fill();
+          c.strokeStyle = '#f43f5e';
+          c.lineWidth = 1.6;
+          c.stroke();
+          drawVectorScissors(c, badge.x, badge.y, isDark ? '#fda4af' : '#e11d48');
+        } else {
+          const bw = badge.label.length * (isCompact ? 5.2 : 6.2) + (isCompact ? 8 : 12);
+          const bh = isCompact ? 14 : 17;
+          drawRoundedRect(c, badge.x - bw / 2, badge.y - bh / 2, bw, bh, 5);
+          c.fillStyle =
+            badge.kind === 'DEGRADED'
+              ? isDark ? 'rgba(69, 39, 5, 0.96)' : 'rgba(254, 243, 199, 0.98)'
+              : isDark ? 'rgba(4, 22, 26, 0.96)' : 'rgba(255, 255, 255, 0.96)';
+          c.fill();
+          c.strokeStyle = badge.kind === 'DEGRADED' ? '#f59e0b' : 'rgba(45, 212, 191, 0.48)';
+          c.lineWidth = 1;
+          c.stroke();
+          c.fillStyle =
+            badge.kind === 'DEGRADED'
+              ? isDark ? '#fde68a' : '#b45309'
+              : isDark ? '#99f6e4' : '#0f766e';
+          c.font = isCompact ? '700 7.2px "JetBrains Mono", Consolas, monospace' : '700 8.5px "JetBrains Mono", Consolas, monospace';
+          c.textAlign = 'center';
+          c.textBaseline = 'middle';
+          c.fillText(badge.label, badge.x, badge.y + 0.4);
+        }
+        c.restore();
+      }
+
+      // Central Redis Lua Atomic Fence (Top) & SQL Server ROWVERSION WAL (Bottom) drawn cleanly above particle sprites
+      c.save();
+      const hubW = isCompact ? Math.min(220, w - 24) : Math.min(286, w * 0.30);
+      const hubH = isCompact ? 30 : Math.max(36, 40 * isoScale);
+      const isAegis = displayEngine === 'AEGIS_LUA_WAL' && !cv.redisFailover;
+      const isNaive = displayEngine === 'NAIVE_RMW';
+
+      c.drawImage(sprites.shadowDisc, redisX - hubW * 0.52, redisY - hubH * 0.32, hubW * 1.04, hubH * 1.15);
+      c.drawImage(sprites.shadowDisc, sqlX - hubW * 0.52, sqlY - hubH * 0.32, hubW * 1.04, hubH * 1.15);
+
+      // Redis Lua Hub
+      drawRoundedRect(c, redisX - hubW / 2, redisY - hubH / 2, hubW, hubH, 8);
+      c.fillStyle = isDark
+        ? isNaive ? 'rgba(69, 10, 26, 0.97)' : cv.redisFailover ? 'rgba(69, 34, 6, 0.97)' : 'rgba(5, 32, 32, 0.97)'
+        : isNaive ? '#fff1f2' : '#f0fdfa';
+      c.fill();
+      c.strokeStyle = isNaive ? '#f43f5e' : isAegis ? '#10b981' : '#f59e0b';
+      c.lineWidth = 1.8;
+      c.stroke();
+
+      c.fillStyle = isDark ? '#f0fdfa' : '#062c2b';
+      c.font = isCompact ? '800 8px "JetBrains Mono", Consolas, monospace' : '800 10px "JetBrains Mono", Consolas, monospace';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(isCompact ? 'REDIS LUA FENCE' : 'REDIS LUA LOCK CONTENTION FENCE', redisX, redisY - (isCompact ? 5.5 : 6.5));
+      c.font = isCompact ? '700 7.2px "JetBrains Mono", Consolas, monospace' : '700 9px "JetBrains Mono", Consolas, monospace';
+      c.fillStyle = isNaive
+        ? isDark ? '#fda4af' : '#be123c'
+        : isAegis ? (isDark ? '#6ee7b7' : '#047857') : isDark ? '#fde68a' : '#b45309';
+      c.fillText(
+        isNaive
+          ? 'BYPASSED · RMW RACE'
+          : cv.redisFailover
+            ? 'FAILOVER · SQL CAS'
+            : isAegis
+              ? `T${displayFencingEpoch} · 499x 409 SHED · 0 LEAKS`
+              : `SQL CAS · EPOCH T${displayFencingEpoch}`,
+        redisX,
+        redisY + (isCompact ? 6.2 : 7.5)
+      );
+
+      // SQL Server ROWVERSION Hub
+      const hasLeak = displayMetrics.doubleSpendLeaks > 0;
+      drawRoundedRect(c, sqlX - hubW / 2, sqlY - hubH / 2, hubW, hubH, 8);
+      c.fillStyle = isDark
+        ? hasLeak ? 'rgba(76, 5, 25, 0.97)' : 'rgba(6, 26, 32, 0.97)'
+        : hasLeak ? '#fff1f2' : '#f8fafc';
+      c.fill();
+      c.strokeStyle = hasLeak ? '#ff2a55' : '#14b8a6';
+      c.lineWidth = hasLeak ? 2.2 : 1.6;
+      c.stroke();
+
+      c.fillStyle = isDark ? '#f0fdfa' : '#062c2b';
+      c.font = isCompact ? '800 8px "JetBrains Mono", Consolas, monospace' : '800 10px "JetBrains Mono", Consolas, monospace';
+      c.fillText(isCompact ? 'SQL ROWVERSION WAL' : 'SQL SERVER ROWVERSION LEDGER', sqlX, sqlY - (isCompact ? 5.5 : 6.5));
+      c.font = isCompact ? '700 7.2px "JetBrains Mono", Consolas, monospace' : '700 9px "JetBrains Mono", Consolas, monospace';
+      c.fillStyle = hasLeak ? (isDark ? '#ff8fa3' : '#be123c') : isDark ? '#5eead4' : '#0f766e';
+      c.fillText(
+        hasLeak
+          ? `BREACH +${displayMetrics.doubleSpendLeaks} LEAKS · T${displayTerm}`
+          : `ROWVER ${formatRowVersionHex(displayRowVersion)} · T${displayTerm} · 1x 200`,
+        sqlX,
+        sqlY + (isCompact ? 6.2 : 7.5)
+      );
+      c.restore();
+      drawCalls += 2;
 
       // =========================================================================
       // LOWER INTEGRATED DECK (y = topoH .. h): Wave 13 HDR Latency Heatmap Shader
@@ -1511,12 +1553,17 @@ export function DstChaosArenaCanvas({
         deckY + 12
       );
 
-      // Blit Procedural Thermal Pixel Shader Canvas
+      // Blit Dirty-Checked Procedural Thermal Pixel Shader Canvas (<0.1ms cached drawImage on static frames!)
       const plotX = padX + (isCompact ? 32 : 38);
       const plotY = deckY + 23;
       const plotW = Math.max(64, heatW - (isCompact ? 40 : 48));
       const plotH = Math.max(54, deckH - 38);
-      thermalShader.render(heatmapSlicesRef.current, 50_000, isDark, isThermalFocus ? Math.max(0.55, chaosIntensity) : chaosIntensity);
+      const effChaos = isThermalFocus ? Math.max(0.55, chaosIntensity) : chaosIntensity;
+      const thermalKey = `${heatmapRevRef.current}|${isDark ? 1 : 0}|${Math.round(effChaos * 50)}`;
+      if (thermalKey !== lastThermalKey) {
+        thermalShader.render(heatmapSlicesRef.current, 50_000, isDark, effChaos);
+        lastThermalKey = thermalKey;
+      }
       c.drawImage(thermalShader.canvas, plotX, plotY, plotW, plotH);
 
       // Log Y-Axis Ticks (1ms, 10ms, 50ms SLO, 250ms, 1.5s)
@@ -1832,6 +1879,7 @@ export function DstChaosArenaCanvas({
             ...heatmapSlicesRef.current.slice(-(HEATMAP_SLICES - 1)),
             sliceEngine.getHeatmapBins(HEATMAP_BINS),
           ];
+          heatmapRevRef.current += 1;
           burnHistoryRef.current = [
             ...burnHistoryRef.current.slice(-(BURN_HISTORY_LEN - 1)),
             sloEngineRef.current.getSnapshot().burnRate,
@@ -2140,7 +2188,7 @@ export function DstChaosArenaCanvas({
         {/* PERSISTENT 60 FPS GPU-ACCELERATED WAR-ROOM CANVAS (>= 64% x 560px at 1440x900!) */}
         <div
           ref={canvasHostRef}
-          className="relative h-[380px] w-full overflow-hidden bg-[#030d10] sm:h-[520px] lg:h-[584px]"
+          className="relative h-[436px] w-full overflow-hidden bg-[#030d10] sm:h-[520px] lg:h-[584px]"
         >
           <canvas
             ref={canvasRef}

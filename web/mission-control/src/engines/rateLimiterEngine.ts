@@ -291,7 +291,7 @@ function simulateFixedWindow(
     description:
       'Resets quota to 0 at every integer second boundary — vulnerable to 2x burst spikes straddling window edges.',
     descriptionVi:
-      'Dat lai bo dem ve 0 o moc giay co dinh — de bi lo hong tran 2x luu luong tai ranh gioi cua so.',
+      'Đặt lại bộ đếm về 0 ở mốc giây cố định — dễ bị lỗ hổng tràn 2x lưu lượng tại ranh giới cửa sổ.',
     totalIncoming,
     totalAllowed200: totalAllowed,
     totalThrottled429: totalThrottled,
@@ -311,8 +311,8 @@ function simulateFixedWindow(
         : 'No fixed-window boundary breach detected under current traffic.',
     verdictVi:
       totalOvershoot > 0
-        ? `Reset ranh gioi lam lot +${totalOvershoot.toLocaleString()} request vuot nguong (dinh ${peakRolling} req/s = ${peakMultiplier.toFixed(2)}x han muc).`
-        : 'Chua phat hien tran ranh gioi o muc tai hien tai.',
+        ? `Reset ranh giới làm lọt +${totalOvershoot.toLocaleString()} request vượt ngưỡng (đỉnh ${peakRolling} req/s = ${peakMultiplier.toFixed(2)}x hạn mức).`
+        : 'Chưa phát hiện tràn ranh giới ở mức tải hiện tại.',
     slots,
   };
 }
@@ -401,7 +401,7 @@ function simulateTokenBucket(
     description:
       'Pre-accumulates bounded token headroom to absorb legitimate flash-sale bursts, then paces smoothly at refill rate.',
     descriptionVi:
-      'Tich luy token co gioi han de hap thu nhip tang dot bien muot ma, sau do dieu tiet deu theo toc do nap.',
+      'Tích lũy token có giới hạn để hấp thụ nhịp tăng đột biến mượt mà, sau đó điều tiết đều theo tốc độ nạp.',
     totalIncoming,
     totalAllowed200: totalAllowed,
     totalThrottled429: totalThrottled,
@@ -416,7 +416,7 @@ function simulateTokenBucket(
     maxRetryAfterMs,
     strictCapPreserved: true,
     verdict: `Absorbed ${burstAbsorbedTotal.toLocaleString()} burst requests via ${bucketCapacity}-token tank, then paced cleanly at ${refillRatePerSec}/s with 0 boundary reset leaks.`,
-    verdictVi: `Hap thu muot ${burstAbsorbedTotal.toLocaleString()} request dot bien bang binh ${bucketCapacity} token, giu nhip ${refillRatePerSec}/s va 0 lo hong ranh gioi.`,
+    verdictVi: `Hấp thụ mượt ${burstAbsorbedTotal.toLocaleString()} request đột biến bằng bình ${bucketCapacity} token, giữ nhịp ${refillRatePerSec}/s và 0 lỗ hổng ranh giới.`,
     slots,
   };
 }
@@ -483,7 +483,7 @@ function simulateSlidingWindowLog(
     description:
       'Atomic Redis ZSET log over a rolling 1,000ms window enforces strict per-second ceiling with RFC Retry-After headers.',
     descriptionVi:
-      'Nhat ky Redis ZSET truot 1.000ms nguyen tu khoa chat tran moi giay, khong bao gio vuot nguong kem header Retry-After.',
+      'Nhật ký Redis ZSET trượt 1.000ms nguyên tử khóa chặt trần mỗi giây, không bao giờ vượt ngưỡng kèm header Retry-After.',
     totalIncoming,
     totalAllowed200: totalAllowed,
     totalThrottled429: totalThrottled,
@@ -498,7 +498,7 @@ function simulateSlidingWindowLog(
     maxRetryAfterMs,
     strictCapPreserved: true,
     verdict: `Strict rolling 1,000ms ceiling: 0 overshoot across all 40 ticks (peak ${peakRolling} <= ${limitPerSec} req/s) + Retry-After backpressure.`,
-    verdictVi: `Gioi han truot 1.000ms tuyet doi: 0 request vuot nguong tren ca 40 moc (dinh ${peakRolling} <= ${limitPerSec} req/s) + Retry-After.`,
+    verdictVi: `Giới hạn trượt 1.000ms tuyệt đối: 0 request vượt ngưỡng trên cả 40 mốc (đỉnh ${peakRolling} <= ${limitPerSec} req/s) + Retry-After.`,
     slots,
   };
 }
@@ -645,8 +645,8 @@ export function simulateRateLimitComparison(
 
   const executiveSummaryVi =
     fixedWindow.totalBoundaryOvershoot > 0
-      ? `Fixed Window lam lot +${fixedWindow.totalBoundaryOvershoot.toLocaleString()} request vuot ranh gioi/shard (${clusterOvershootLeakedRequests.toLocaleString()} toan cum; dinh ${clusterPeakFixedWindowRps.toLocaleString()} RPS = ${fixedWindow.peakMultiplierVsLimit.toFixed(2)}x han muc). Token Bucket hap thu muot ${tokenBucket.burstAbsorbedCount.toLocaleString()} request dot bien, con Redis Sliding-Window Log giu 0 request vuot nguong (${clusterPeakSlidingWindowRps.toLocaleString()} <= ${clusterGatewayCapRps.toLocaleString()} RPS).`
-      : `Ca 3 thuat toan deu giu 0 request vuot ranh gioi trong nguong ${clusterGatewayCapRps.toLocaleString()} RPS cua cong thanh toan Con Cung.`;
+      ? `Fixed Window làm lọt +${fixedWindow.totalBoundaryOvershoot.toLocaleString()} request vượt ranh giới/shard (${clusterOvershootLeakedRequests.toLocaleString()} toàn cụm; đỉnh ${clusterPeakFixedWindowRps.toLocaleString()} RPS = ${fixedWindow.peakMultiplierVsLimit.toFixed(2)}x hạn mức). Token Bucket hấp thụ mượt ${tokenBucket.burstAbsorbedCount.toLocaleString()} request đột biến, còn Redis Sliding-Window Log giữ 0 request vượt ngưỡng (${clusterPeakSlidingWindowRps.toLocaleString()} <= ${clusterGatewayCapRps.toLocaleString()} RPS).`
+      : `Cả 3 thuật toán đều giữ 0 request vượt ranh giới trong ngưỡng ${clusterGatewayCapRps.toLocaleString()} RPS của cổng thanh toán Con Cưng.`;
 
   return {
     durationSeconds: RATE_LIMIT_BOUNDS.durationSeconds,
