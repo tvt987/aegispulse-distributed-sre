@@ -3,6 +3,8 @@ import {
   Activity,
   AlertTriangle,
   Banknote,
+  Bot,
+  CheckCircle2,
   Database,
   Flame,
   Gauge,
@@ -13,8 +15,10 @@ import {
   Plus,
   Power,
   RefreshCw,
+  Repeat,
   RotateCcw,
   Scissors,
+  Shield,
   ShieldAlert,
   ShieldCheck,
   Shuffle,
@@ -66,6 +70,26 @@ import {
   type DstRegionId,
 } from '../engines/dstChaosClusterEngine';
 import type { LangMode } from '../i18n/translations';
+import {
+  advanceSreDirectorInPlace,
+  createInitialSreDirectorState,
+  getNextSrePhase,
+  getPhaseChaosSyncPreset,
+  getSrePhaseMeta,
+  selectSrePhase,
+  setSreAutoCycle as setDirectorAutoCycle,
+  SRE_ACTIVITY_PHASES,
+  type SreActivityPhaseId,
+  type SreDirectorState,
+} from '../engines/sreActivityDirector';
+import {
+  createLivingSreWorldRuntime,
+  drawLivingTrafficShuttles,
+  drawLivingWorldForeground,
+  drawLivingWorldMidground,
+  updateLivingSreWorld,
+  type LivingStageGeometry,
+} from './livingSreActorsCanvas';
 import {
   createGeodesicBackdropTexture,
   createHdrThermalShaderSurface,
@@ -367,12 +391,33 @@ export function DstChaosArenaCanvas({
   const [canvasHint, setCanvasHint] = useState<string | null>(null);
   const [thermalFocus, setThermalFocus] = useState<boolean>(false);
   const [zoomScale, setZoomScale] = useState<number>(1.0);
+  const [srePhase, setSrePhase] = useState<SreActivityPhaseId>('nominal_50k');
+  const [sreAutoCycle, setSreAutoCycle] = useState<boolean>(false);
   const [chaosVectors, setChaosVectors] = useState<ActiveChaosVectors>({
     packetLoss: false,
     redisFailover: false,
     noisyNeighbor: false,
     dbReplicaLag: false,
   });
+
+  // Wave 18 Living World SRE Activity Director & Zero-Allocation Canvas Actors Runtime
+  const directorRef = useRef<SreDirectorState>(
+    createInitialSreDirectorState('nominal_50k', false)
+  );
+  const livingWorldRef = useRef(createLivingSreWorldRuntime());
+  const livingGeomRef = useRef<LivingStageGeometry>({
+    w: 1000,
+    topoH: 370,
+    isCompact: false,
+    isDark: true,
+    redisX: 410,
+    redisY: 37,
+    sqlX: 410,
+    sqlY: 335,
+    isoScale: 0.85,
+  });
+  const autoHealRestoredRef = useRef<boolean>(false);
+  const applyPhaseRef = useRef<(phase: SreActivityPhaseId) => void>(() => {});
 
   // Discrete snapshot of DST state refreshed ONLY on user interaction (never inside rAF!)
   // Boot with 1 opening Con Cung 500-Req Voucher Storm wave so T=0 showcases live 499 Amber-409 shed + 1 Emerald 200 OK!
@@ -589,9 +634,70 @@ export function DstChaosArenaCanvas({
     };
     setChaosVectors(cleanVectors);
     setThermalFocus(false);
+    directorRef.current = selectSrePhase(directorRef.current, 'slo_locked');
+    setSrePhase('slo_locked');
     commitSimMutation((prev) => healAllDstFaults(prev));
     syncChaosToSloEngine(cleanVectors, false, 360);
   }, [commitSimMutation, syncChaosToSloEngine]);
+
+  const applySreActivityPhase = useCallback(
+    (phase: SreActivityPhaseId, fromAutoCycle = false) => {
+      if (!fromAutoCycle) {
+        directorRef.current = selectSrePhase(directorRef.current, phase);
+      }
+      setSrePhase(phase);
+      setPaused(false);
+      autoHealRestoredRef.current = false;
+
+      const preset = getPhaseChaosSyncPreset(phase);
+      const nextVectors: ActiveChaosVectors = {
+        packetLoss: preset.packetLoss,
+        redisFailover: preset.redisFailover,
+        noisyNeighbor: preset.noisyNeighbor,
+        dbReplicaLag: preset.dbReplicaLag,
+      };
+      setChaosVectors(nextVectors);
+
+      if (preset.triggerVoucherStorm) {
+        stormFlashRef.current = 1.0;
+        commitSimMutation((prev) => {
+          const guarded = prev.engine === 'AEGIS_LUA_WAL' ? prev : setDstEngineMode(prev, 'AEGIS_LUA_WAL');
+          return blastVoucherStorm(guarded, 500);
+        });
+        syncChaosToSloEngine(nextVectors, simRef.current.partitionWallActive, 420);
+      } else if (preset.degradePrimaryLink) {
+        stormFlashRef.current = 0.45;
+        commitSimMutation((prev) => {
+          const healed = prev.partitionWallActive ? healAllDstFaults(prev) : prev;
+          const targetLink = healed.links[4];
+          return targetLink ? setDstLinkStatus(healed, targetLink.id, 'DEGRADED') : healed;
+        });
+        syncChaosToSloEngine(nextVectors, false, 280);
+      } else if (preset.healCluster) {
+        stormFlashRef.current = 0;
+        commitSimMutation((prev) => healAllDstFaults(prev));
+        syncChaosToSloEngine(nextVectors, false, 300);
+      }
+    },
+    [commitSimMutation, syncChaosToSloEngine]
+  );
+
+  useEffect(() => {
+    applyPhaseRef.current = (nextPhase: SreActivityPhaseId) => {
+      applySreActivityPhase(nextPhase, true);
+    };
+  }, [applySreActivityPhase]);
+
+  const handleToggleSreAutoCycle = useCallback(() => {
+    setSreAutoCycle((prev) => {
+      const next = !prev;
+      directorRef.current = setDirectorAutoCycle(directorRef.current, next);
+      if (next) {
+        setPaused(false);
+      }
+      return next;
+    });
+  }, []);
 
   const handleToggleChaosVector = useCallback(
     (key: keyof ActiveChaosVectors) => {
@@ -767,6 +873,24 @@ export function DstChaosArenaCanvas({
       }
       if (!pt.inTopo) return;
 
+      // Clicking the foreground SRE Commander Incident Desk cycles to the next Living World phase
+      const deskRt = livingWorldRef.current;
+      const canvasEl = canvasRef.current;
+      if (canvasEl) {
+        const rect = canvasEl.getBoundingClientRect();
+        const localX = pt.relX * rect.width;
+        const localY = pt.relY * rect.height;
+        if (
+          localX >= deskRt.deskX &&
+          localX <= deskRt.deskX + deskRt.deskW &&
+          localY >= deskRt.deskY &&
+          localY <= deskRt.deskY + deskRt.deskH
+        ) {
+          applySreActivityPhase(getNextSrePhase(directorRef.current.phase));
+          return;
+        }
+      }
+
       const state = simRef.current;
       const tool = uiRef.current.activeTool;
 
@@ -811,7 +935,7 @@ export function DstChaosArenaCanvas({
         syncChaosToSloEngine(uiRef.current.chaosVectors, simRef.current.partitionWallActive, 260);
       }
     },
-    [toTopologyCoords, commitSimMutation, syncChaosToSloEngine]
+    [toTopologyCoords, commitSimMutation, syncChaosToSloEngine, applySreActivityPhase]
   );
 
   // --- Persistent 60 FPS GPU-Accelerated Canvas2D + Procedural Thermal Shader Loop ---
@@ -1292,6 +1416,35 @@ export function DstChaosArenaCanvas({
         totalTriangles += liveState.packets.length * 12;
       }
 
+      // Layer 9.5: Wave 18 Cyan Traffic Drone Shuttles (Cruising BEHIND Regional Citadels & Redis/SQL Hubs)
+      const lwRt = livingWorldRef.current;
+      const lwGeom = livingGeomRef.current;
+      lwGeom.w = w;
+      lwGeom.topoH = topoH;
+      lwGeom.isCompact = isCompact;
+      lwGeom.isDark = isDark;
+      lwGeom.redisX = redisX;
+      lwGeom.redisY = redisY;
+      lwGeom.sqlX = sqlX;
+      lwGeom.sqlY = sqlY;
+      lwGeom.isoScale = isoScale;
+
+      const lwNodeCount = Math.min(lwRt.nodeAnchors.length, displayNodes.length);
+      lwRt.nodeCount = lwNodeCount;
+      for (let ni = 0; ni < lwNodeCount; ni++) {
+        const dn = displayNodes[ni];
+        const anchor = lwRt.nodeAnchors[ni];
+        anchor.id = dn.id;
+        anchor.x = mapX(dn.x);
+        anchor.y = mapY(dn.y);
+        anchor.isLeader = dn.role === 'LEADER';
+        anchor.isDegraded = dn.role === 'STALE_LEADER_FENCED' || cv.dbReplicaLag;
+        anchor.isCrashed = dn.status === 'CRASHED';
+      }
+      const shuttleStats = drawLivingTrafficShuttles(c, lwRt, directorRef.current, lwGeom);
+      drawCalls += shuttleStats.drawCalls;
+      totalTriangles += shuttleStats.totalTriangles;
+
       // Layer 10: 5 Sculpted Hexagonal Regional Raft Citadels (w/ Contact Shadow Discs!)
       const hexR = isCompact ? 20 : Math.max(28, 38 * isoScale);
       for (const node of displayNodes) {
@@ -1507,6 +1660,19 @@ export function DstChaosArenaCanvas({
       );
       c.restore();
       drawCalls += 2;
+
+      // =========================================================================
+      // WAVE 18 LIVING WORLD SRE ACTORS (60 FPS, ZERO ALLOCATIONS PER FRAME)
+      // Circuit-Breaker Energy Shield, Crimson 503 Storm Probes, Emerald
+      // Auto-Healer Drones, 99.99% SLO Sweep & SRE On-Call Commander Desk
+      // =========================================================================
+      const midStats = drawLivingWorldMidground(c, lwRt, directorRef.current, lwGeom);
+      drawCalls += midStats.drawCalls;
+      totalTriangles += midStats.totalTriangles;
+
+      const fgStats = drawLivingWorldForeground(c, lwRt, directorRef.current, lwGeom);
+      drawCalls += fgStats.drawCalls;
+      totalTriangles += fgStats.totalTriangles;
 
       // =========================================================================
       // LOWER INTEGRATED DECK (y = topoH .. h): Wave 13 HDR Latency Heatmap Shader
@@ -1811,8 +1977,47 @@ export function DstChaosArenaCanvas({
       return { drawCalls, totalTriangles };
     }
 
+    let isExternallyPaused = false;
+
+    function syncLivingAnchorsForUpdate(w: number, h: number) {
+      const isCompact = w < 540;
+      const topoH = h * (isCompact ? 0.65 : 0.635);
+      const sx = w / DST_CANVAS_W;
+      const sy = topoH / DST_CANVAS_H;
+      const isoScale = Math.min(sx, sy);
+      const mapX = (lx: number) => lx * sx;
+      const mapY = (ly: number) =>
+        isCompact ? 42 + (ly / DST_CANVAS_H) * Math.max(80, topoH - 96) : ly * sy;
+
+      const lwGeom = livingGeomRef.current;
+      lwGeom.w = w;
+      lwGeom.topoH = topoH;
+      lwGeom.isCompact = isCompact;
+      lwGeom.isDark = uiRef.current.theme === 'dark';
+      lwGeom.redisX = mapX(REDIS_FENCE_ANCHOR.x);
+      lwGeom.redisY = isCompact ? 19 : mapY(REDIS_FENCE_ANCHOR.y + 8);
+      lwGeom.sqlX = mapX(SQL_ROWVERSION_ANCHOR.x);
+      lwGeom.sqlY = isCompact ? topoH - 18 : mapY(SQL_ROWVERSION_ANCHOR.y - 6);
+      lwGeom.isoScale = isoScale;
+
+      const lwRt = livingWorldRef.current;
+      const nodes = simRef.current.nodes;
+      const count = Math.min(lwRt.nodeAnchors.length, nodes.length);
+      lwRt.nodeCount = count;
+      for (let i = 0; i < count; i++) {
+        const n = nodes[i];
+        const a = lwRt.nodeAnchors[i];
+        a.id = n.id;
+        a.x = mapX(n.x);
+        a.y = mapY(n.y);
+        a.isLeader = n.role === 'LEADER';
+        a.isDegraded = n.role === 'STALE_LEADER_FENCED' || uiRef.current.chaosVectors.dbReplicaLag;
+        a.isCrashed = n.status === 'CRASHED';
+      }
+    }
+
     function scheduleNextFrame() {
-      if (isDisposed || !isLoopActive || document.hidden || !isVisibleInViewport) return;
+      if (isDisposed || !isLoopActive || document.hidden || !isVisibleInViewport || isExternallyPaused) return;
       if (isSoftware) {
         // Rule 11: Cleanly yield between 135ms paced frames on SwiftShader for instant Playwright screenshots
         paceTimerId = window.setTimeout(() => {
@@ -1829,7 +2034,7 @@ export function DstChaosArenaCanvas({
     function renderFrame(nowMs: number) {
       rafId = 0;
       if (isDisposed || !canvas || !ctx) return;
-      if (document.hidden || !isVisibleInViewport) {
+      if (document.hidden || !isVisibleInViewport || isExternallyPaused) {
         isLoopActive = false;
         return;
       }
@@ -1842,8 +2047,36 @@ export function DstChaosArenaCanvas({
         stormFlashRef.current = Math.max(0, stormFlashRef.current - dtSec * 0.65);
       }
 
-      // Step deterministic DST cluster simulation inside ref (ZERO React setState!)
+      // Step deterministic DST cluster simulation & Wave 18 Living World Director inside ref (ZERO 60Hz setState!)
       const { paused: isPaused, scrubTickMs: scrubTick, chaosVectors: cv } = uiRef.current;
+      syncLivingAnchorsForUpdate(cssW, cssH);
+      if (!isPaused && scrubTick === null) {
+        const autoSwitchedPhase = advanceSreDirectorInPlace(directorRef.current, dtSec);
+        if (autoSwitchedPhase) {
+          applyPhaseRef.current(autoSwitchedPhase);
+        }
+        // When Auto-Heal drones finish welding (>= 85%), smoothly heal degraded link back to <15ms
+        if (
+          directorRef.current.phase === 'auto_heal' &&
+          directorRef.current.healProgress >= 0.85 &&
+          !autoHealRestoredRef.current
+        ) {
+          autoHealRestoredRef.current = true;
+          const targetLink = simRef.current.links[4];
+          if (targetLink && targetLink.status === 'DEGRADED') {
+            simRef.current = setDstLinkStatus(simRef.current, targetLink.id, 'HEALTHY');
+          }
+        }
+      }
+      updateLivingSreWorld(
+        livingWorldRef.current,
+        directorRef.current,
+        livingGeomRef.current,
+        dtSec,
+        isPaused || scrubTick !== null,
+        reducedMotion
+      );
+
       if (!isPaused && scrubTick === null) {
         simAccumulatorMs += dtMs * (reducedMotion ? 0.5 : 1);
         while (simAccumulatorMs >= DST_FIXED_STEP_MS) {
@@ -1913,7 +2146,7 @@ export function DstChaosArenaCanvas({
     }
 
     function startLoop() {
-      if (isLoopActive || document.hidden || !isVisibleInViewport || isDisposed) return;
+      if (isLoopActive || document.hidden || !isVisibleInViewport || isDisposed || isExternallyPaused) return;
       isLoopActive = true;
       lastFrameMs = performance.now();
       rafId = window.requestAnimationFrame(renderFrame);
@@ -1936,6 +2169,19 @@ export function DstChaosArenaCanvas({
       else startLoop();
     }
 
+    function handleExternalPause(ev: Event) {
+      const custom = ev as CustomEvent<{ paused?: boolean } | boolean | undefined>;
+      const nextPaused =
+        typeof custom.detail === 'boolean'
+          ? custom.detail
+          : typeof custom.detail?.paused === 'boolean'
+            ? custom.detail.paused
+            : !isExternallyPaused;
+      isExternallyPaused = nextPaused;
+      if (isExternallyPaused) stopLoop();
+      else startLoop();
+    }
+
     const handleReducedMotionChange = (e: MediaQueryListEvent) => {
       reducedMotion = e.matches;
     };
@@ -1947,7 +2193,7 @@ export function DstChaosArenaCanvas({
               const entry = entries[0];
               if (!entry) return;
               isVisibleInViewport = entry.isIntersecting;
-              if (isVisibleInViewport && !document.hidden) startLoop();
+              if (isVisibleInViewport && !document.hidden && !isExternallyPaused) startLoop();
               else stopLoop();
             },
             { threshold: 0.05 }
@@ -1956,6 +2202,7 @@ export function DstChaosArenaCanvas({
     observer?.observe(canvas);
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('tvt:pause-bg-webgl', handleExternalPause);
     motionQuery?.addEventListener('change', handleReducedMotionChange);
     flushTelemetryDomRefs();
     startLoop();
@@ -1966,6 +2213,7 @@ export function DstChaosArenaCanvas({
       resizeObs?.disconnect();
       observer?.disconnect();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('tvt:pause-bg-webgl', handleExternalPause);
       motionQuery?.removeEventListener('change', handleReducedMotionChange);
       publishRuntimeTelemetry(60, 0, 0, true);
     };
@@ -2182,6 +2430,92 @@ export function DstChaosArenaCanvas({
                 <Plus className="h-3 w-3" />
               </button>
             </div>
+          </div>
+        </div>
+
+        {/* Wave 18 Compact SRE Living Incident Bar (4 Choreography Phases + Auto-Cycle, Zero Emojis) */}
+        <div
+          data-testid="sre-living-incident-bar"
+          className="border-hairline surface-panel-alt flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-extrabold uppercase tracking-wider text-heading">
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  srePhase === 'retry_storm'
+                    ? 'bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.85)]'
+                    : srePhase === 'auto_heal'
+                      ? 'bg-teal-400 shadow-[0_0_8px_rgba(45,212,191,0.85)]'
+                      : 'bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.85)]'
+                }`}
+              />
+              <span>{lang === 'vi' ? 'Kịch Bản SRE Sống' : 'Living SRE Incident'}</span>
+            </span>
+            <span
+              data-testid="sre-active-phase-badge"
+              className="hidden rounded border border-teal-500/35 bg-teal-500/10 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-teal-700 xl:inline-flex dark:text-teal-200"
+            >
+              {lang === 'vi' ? getSrePhaseMeta(srePhase).badgeVi : getSrePhaseMeta(srePhase).badgeEn}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1">
+            <div
+              role="group"
+              aria-label={lang === 'vi' ? 'Các pha hoạt động SRE' : 'SRE Living World Phases'}
+              className="surface-inset inline-flex flex-wrap items-center gap-0.5 rounded-lg border p-0.5"
+            >
+              {SRE_ACTIVITY_PHASES.map((ph) => {
+                const isActive = srePhase === ph.id;
+                const activeTone =
+                  ph.id === 'retry_storm'
+                    ? 'bg-amber-500/22 text-amber-800 ring-1 ring-amber-500/65 dark:text-amber-200'
+                    : ph.id === 'auto_heal'
+                      ? 'bg-teal-500/22 text-teal-800 ring-1 ring-teal-500/60 dark:text-teal-200'
+                      : ph.id === 'slo_locked'
+                        ? 'bg-emerald-500/22 text-emerald-800 ring-1 ring-emerald-500/65 dark:text-emerald-200'
+                        : 'bg-cyan-500/20 text-cyan-800 ring-1 ring-cyan-500/60 dark:text-cyan-200';
+                const PhaseIcon =
+                  ph.id === 'retry_storm'
+                    ? Shield
+                    : ph.id === 'auto_heal'
+                      ? Bot
+                      : ph.id === 'slo_locked'
+                        ? CheckCircle2
+                        : Activity;
+                return (
+                  <button
+                    key={ph.id}
+                    type="button"
+                    data-testid={`sre-phase-${ph.id}`}
+                    aria-pressed={isActive}
+                    onClick={() => applySreActivityPhase(ph.id)}
+                    title={lang === 'vi' ? ph.summaryVi : ph.summaryEn}
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[10px] font-bold transition ${
+                      isActive ? activeTone : 'text-dim hover:text-heading'
+                    }`}
+                  >
+                    <PhaseIcon className="h-3 w-3 shrink-0" />
+                    <span>{lang === 'vi' ? ph.labelVi : ph.labelEn}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              data-testid="sre-phase-autocycle"
+              aria-pressed={sreAutoCycle}
+              onClick={handleToggleSreAutoCycle}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-bold transition ${
+                sreAutoCycle
+                  ? 'border-emerald-500/65 bg-emerald-500/18 text-emerald-800 dark:text-emerald-200'
+                  : 'surface-chip text-body hover:border-teal-500/55 hover:text-heading'
+              }`}
+            >
+              <Repeat className={`h-3 w-3 shrink-0 ${sreAutoCycle ? 'text-emerald-500' : 'text-teal-500'}`} />
+              <span>{lang === 'vi' ? 'Tự Chuyển' : 'Auto-Cycle'}</span>
+            </button>
           </div>
         </div>
 

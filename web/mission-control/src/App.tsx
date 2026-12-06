@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import {
   Activity,
   Banknote,
+  BookOpen,
   Command,
   Database,
   ExternalLink,
@@ -36,6 +37,9 @@ const CommandPalette = lazy(() =>
 const EnterpriseLicenseModal = lazy(() =>
   import('./components/EnterpriseLicenseModal').then((m) => ({ default: m.EnterpriseLicenseModal }))
 );
+const ProjectDocsDrawer = lazy(() =>
+  import('./components/ProjectDocsDrawer').then((m) => ({ default: m.ProjectDocsDrawer }))
+);
 
 function readInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'dark';
@@ -66,6 +70,7 @@ export function App() {
   const [mountWorkbench, setMountWorkbench] = useState<boolean>(false);
   const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
   const [licenseModalOpen, setLicenseModalOpen] = useState<boolean>(false);
+  const [docsOpen, setDocsOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
 
   const uiCopy = UI_COPY[lang];
@@ -128,6 +133,7 @@ export function App() {
         setShortcutsOpen(false);
         setPaletteOpen(false);
         setLicenseModalOpen(false);
+        setDocsOpen(false);
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -248,6 +254,16 @@ export function App() {
         onExecute: toggleLang,
       },
       {
+        id: 'open-docs',
+        group: 'SRE & Appearance',
+        title: 'Open Project Engineering Dossier & Docs Reader',
+        subtitle: 'Read 4 standalone bilingual dossiers (Overview, User Guide, Tech Stack, Skills)',
+        keywords: 'docs documentation architecture guide skills dossier markdown',
+        icon: BookOpen,
+        badge: '4 DOCS',
+        onExecute: () => setDocsOpen(true),
+      },
+      {
         id: 'open-license',
         group: 'SRE & Appearance',
         title: 'Commission Enterprise License (MBBank VietQR)',
@@ -279,6 +295,16 @@ export function App() {
             open={licenseModalOpen}
             lang={lang}
             onClose={() => setLicenseModalOpen(false)}
+          />
+        </Suspense>
+      )}
+      {docsOpen && (
+        <Suspense fallback={null}>
+          <ProjectDocsDrawer
+            open={docsOpen}
+            lang={lang}
+            theme={theme}
+            onClose={() => setDocsOpen(false)}
           />
         </Suspense>
       )}
@@ -350,6 +376,18 @@ export function App() {
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="project-docs-launcher"
+              onClick={() => setDocsOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-teal-500/45 bg-teal-500/12 px-2 py-1 font-mono text-[10.5px] font-bold text-teal-800 transition hover:border-teal-400 hover:bg-teal-500/20 dark:text-teal-200"
+              aria-label={lang === 'vi' ? 'Mở Tài Liệu & Kiến Trúc Dự Án' : 'Open Project Documentation & Engineering Dossier'}
+            >
+              <BookOpen className="h-3.5 w-3.5 shrink-0 text-teal-500" />
+              <span className="hidden sm:inline">{lang === 'vi' ? 'Tài Liệu' : 'Docs & Tech'}</span>
+              <span className="sm:hidden">Docs</span>
+            </button>
+
             <button
               type="button"
               data-testid="btn-command-palette"

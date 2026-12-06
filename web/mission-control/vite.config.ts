@@ -26,9 +26,11 @@ export default defineConfig({
           }
           if (
             n.includes('/src/components/DstChaosArenaCanvas') ||
+            n.includes('/src/components/livingSreActorsCanvas') ||
             n.includes('/src/components/sreCanvasTextures') ||
             n.includes('/src/engines/dstChaosClusterEngine') ||
-            n.includes('/src/engines/chaosSloStressEngine')
+            n.includes('/src/engines/chaosSloStressEngine') ||
+            n.includes('/src/engines/sreActivityDirector')
           ) {
             return 'sre-stage-core';
           }

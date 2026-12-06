@@ -7,6 +7,7 @@ import {
   createFrameTelemetryMeter,
 } from '../engine/wave9Smoothness';
 import type { ConcurrencyMode, StageTelemetry, TelemetrySnapshot, ThemeMode } from '../engine/types';
+import { drawPipelineLivingAccent } from './livingSreActorsCanvas';
 
 interface Props {
   mode: ConcurrencyMode;
@@ -564,6 +565,19 @@ export function LivePacketTopologyCanvas({
         if (p.deflected) drawPacket(p);
       }
 
+      // Wave 18 Living World Shuttles, Circuit-Breaker Shield & Auto-Healer Bot Accent
+      drawPipelineLivingAccent(
+        ctx!,
+        framePhase,
+        STAGE_XS,
+        NODE_W,
+        NODE_Y,
+        NODE_H,
+        CENTER_Y,
+        state.isCircuitOpen,
+        state.isBreach
+      );
+
       // Double-spend blazing badge overlay when breach active
       if (state.isBreach) {
         const pulse = 0.72 + 0.28 * Math.sin(framePhase * 6);
@@ -584,8 +598,10 @@ export function LivePacketTopologyCanvas({
       rafId = requestAnimationFrame(render);
     }
 
+    let isExternallyPaused = false;
+
     function startLoop() {
-      if (isLoopActive || document.hidden || !isVisibleInViewport) return;
+      if (isLoopActive || document.hidden || !isVisibleInViewport || isExternallyPaused) return;
       isLoopActive = true;
       lastTime = performance.now();
       fpsMeter.reset(lastTime);
@@ -609,6 +625,18 @@ export function LivePacketTopologyCanvas({
       }
     }
 
+    function handleExternalPause(ev: Event) {
+      const custom = ev as CustomEvent<{ paused?: boolean } | boolean | undefined>;
+      isExternallyPaused =
+        typeof custom.detail === 'boolean'
+          ? custom.detail
+          : typeof custom.detail?.paused === 'boolean'
+            ? custom.detail.paused
+            : !isExternallyPaused;
+      if (isExternallyPaused) stopLoop();
+      else startLoop();
+    }
+
     const handleReducedMotionChange = (e: MediaQueryListEvent) => {
       reducedMotion = e.matches;
     };
@@ -620,7 +648,7 @@ export function LivePacketTopologyCanvas({
               const entry = entries[0];
               if (!entry) return;
               isVisibleInViewport = entry.isIntersecting;
-              if (isVisibleInViewport && !document.hidden) {
+              if (isVisibleInViewport && !document.hidden && !isExternallyPaused) {
                 startLoop();
               } else {
                 stopLoop();
@@ -632,6 +660,7 @@ export function LivePacketTopologyCanvas({
     observer?.observe(canvas);
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('tvt:pause-bg-webgl', handleExternalPause);
     motionQuery?.addEventListener('change', handleReducedMotionChange);
     startLoop();
 
@@ -639,6 +668,7 @@ export function LivePacketTopologyCanvas({
       stopLoop();
       observer?.disconnect();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('tvt:pause-bg-webgl', handleExternalPause);
       motionQuery?.removeEventListener('change', handleReducedMotionChange);
     };
   }, []);
