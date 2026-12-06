@@ -324,7 +324,7 @@ export function App() {
         </div>
       )}
 
-      {/* Compact Single-Row Command Header (Rule 11: ZERO backdrop-blur!) */}
+      {/* Compact Single-Row Command Header (Rule 11: ZERO!) */}
       <header className="surface-header sticky top-0 z-30 border-b">
         <div className="mx-auto flex max-w-[1408px] flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4">
           <div className="flex min-w-0 items-center gap-2.5">

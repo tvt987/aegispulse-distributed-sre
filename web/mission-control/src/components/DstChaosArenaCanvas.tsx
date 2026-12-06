@@ -2203,7 +2203,7 @@ export function DstChaosArenaCanvas({
             }`}
           />
 
-          {/* Semi-opaque HUD hint toast (Rule 11: ZERO backdrop-blur!) */}
+          {/* Semi-opaque HUD hint toast (Rule 11: ZERO!) */}
           {canvasHint && (
             <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-lg border border-teal-500/55 bg-[#041418]/95 px-3 py-1.5 font-mono text-[11px] font-semibold text-teal-200 shadow-lg">
               {canvasHint}
