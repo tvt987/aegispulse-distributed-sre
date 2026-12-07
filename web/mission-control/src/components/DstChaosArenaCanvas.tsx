@@ -104,6 +104,32 @@ import {
   detectCanvasRenderTier,
 } from './sreCanvasTextures';
 
+export interface WarRoomPanState {
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * Wave 22 War-Room Viewport Pan Clamping:
+ * Keeps zoomed/panned views anchored inside the 5-region topology & HDR heatmap bounds
+ * while allowing full corner-to-corner inspection up to 175% magnification.
+ */
+export function clampWarRoomPan(
+  panX: number,
+  panY: number,
+  viewportW: number,
+  viewportH: number,
+  zoom: number
+): WarRoomPanState {
+  const safeZoom = Math.max(0.75, Math.min(1.75, zoom));
+  const extraX = Math.max(0, (safeZoom - 1) * viewportW * 0.52) + (safeZoom <= 1.01 ? 0 : 28);
+  const extraY = Math.max(0, (safeZoom - 1) * viewportH * 0.52) + (safeZoom <= 1.01 ? 0 : 24);
+  return {
+    x: Math.max(-extraX, Math.min(extraX, panX)) || 0,
+    y: Math.max(-extraY, Math.min(extraY, panY)) || 0,
+  };
+}
+
 export type DstCanvasTool = 'SCISSORS' | 'CRASH_NODE' | 'DEGRADE_LINK';
 
 export type WorkbenchDrawerModule =
@@ -495,6 +521,31 @@ export function DstChaosArenaCanvas({
     heatmapBinIdx: number | null;
   }>({ x: -100, y: -100, linkId: null, nodeId: null, heatmapBinIdx: null });
 
+  const panTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const panSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const zoomSmoothRef = useRef<number>(1.0);
+  const dragStateRef = useRef<{
+    active: boolean;
+    pointerId: number | null;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    movedPx: number;
+    suppressNextClick: boolean;
+  }>({
+    active: false,
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    movedPx: 0,
+    suppressNextClick: false,
+  });
+  const activeTouchesRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{ startDist: number; startZoom: number }>({ startDist: 0, startZoom: 1.0 });
+
   const uiRef = useRef({
     theme,
     activeTool,
@@ -838,6 +889,7 @@ export function DstChaosArenaCanvas({
     };
     const onResetView = () => {
       setZoomScale(1.0);
+      panTargetRef.current = { x: 0, y: 0 };
       handleHealAll();
     };
     window.addEventListener('aegispulse:toggle-play', onTogglePlay);
@@ -863,19 +915,20 @@ export function DstChaosArenaCanvas({
     return () => canvas.removeEventListener('wheel', onWheel);
   }, []);
 
-  // --- Pointer Coordinate Mapping & Direct Canvas Hit-Testing ---
+  // --- Pointer Coordinate Mapping, Smooth Pan/Pinch & Direct Canvas Hit-Testing ---
 
   const toTopologyCoords = useCallback((clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
-    const relX = (clientX - rect.left) / rect.width;
-    const relY = (clientY - rect.top) / rect.height;
+    const zoom = zoomSmoothRef.current || uiRef.current.zoomScale;
+    const pan = panSmoothRef.current;
+    const relX = (clientX - rect.left - pan.x) / rect.width;
+    const relY = (clientY - rect.top - pan.y) / rect.height;
     const isCompactView = rect.width < 540;
     const topoFrac = isCompactView ? 0.65 : 0.635;
-    // Account for centered zoom transform
-    const zoom = uiRef.current.zoomScale;
+    // Account for centered zoom + pan transform
     const unzoomedX = (relX - 0.5) / zoom + 0.5;
     const unzoomedY = (relY - 0.5) / zoom + 0.5;
     const topoPxH = rect.height * topoFrac;
@@ -893,8 +946,85 @@ export function DstChaosArenaCanvas({
     };
   }, []);
 
+  const handleCanvasPointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (e.pointerType === 'touch') {
+      activeTouchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activeTouchesRef.current.size === 2) {
+        const pts = Array.from(activeTouchesRef.current.values());
+        pinchRef.current = {
+          startDist: Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)),
+          startZoom: uiRef.current.zoomScale,
+        };
+        dragStateRef.current.active = false;
+        return;
+      }
+    }
+
+    const canPan =
+      e.button === 2 ||
+      e.button === 1 ||
+      (e.button === 0 && (e.shiftKey || uiRef.current.zoomScale > 1.02));
+    if (!canPan) return;
+
+    dragStateRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      movedPx: 0,
+      suppressNextClick: false,
+    };
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic event fallback
+    }
+  }, []);
+
   const handleCanvasPointerMove = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
+      const canvas = canvasRef.current;
+      if (e.pointerType === 'touch' && activeTouchesRef.current.has(e.pointerId)) {
+        activeTouchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activeTouchesRef.current.size === 2) {
+          const pts = Array.from(activeTouchesRef.current.values());
+          const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+          const ratio = dist / Math.max(10, pinchRef.current.startDist);
+          const nextZoom = Math.max(
+            0.75,
+            Math.min(1.75, Math.round(pinchRef.current.startZoom * ratio * 100) / 100)
+          );
+          setZoomScale(nextZoom);
+          return;
+        }
+      }
+
+      const drag = dragStateRef.current;
+      if (drag.active && canvas && (drag.pointerId === null || drag.pointerId === e.pointerId)) {
+        const dx = e.clientX - drag.lastX;
+        const dy = e.clientY - drag.lastY;
+        drag.lastX = e.clientX;
+        drag.lastY = e.clientY;
+        drag.movedPx += Math.hypot(dx, dy);
+        if (drag.movedPx > 6) {
+          drag.suppressNextClick = true;
+          const rect = canvas.getBoundingClientRect();
+          const clamped = clampWarRoomPan(
+            panTargetRef.current.x + dx,
+            panTargetRef.current.y + dy,
+            rect.width || 1000,
+            rect.height || 580,
+            uiRef.current.zoomScale
+          );
+          panTargetRef.current = { x: clamped.x, y: clamped.y };
+        }
+        return;
+      }
+
       const pt = toTopologyCoords(e.clientX, e.clientY);
       if (!pt) return;
       if (pt.inTopo) {
@@ -919,12 +1049,32 @@ export function DstChaosArenaCanvas({
     [toTopologyCoords]
   );
 
+  const handleCanvasPointerUp = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    activeTouchesRef.current.delete(e.pointerId);
+    if (canvas && canvas.hasPointerCapture?.(e.pointerId)) {
+      try {
+        canvas.releasePointerCapture(e.pointerId);
+      } catch {
+        // Already released
+      }
+    }
+    if (dragStateRef.current.pointerId === e.pointerId) {
+      dragStateRef.current.active = false;
+      dragStateRef.current.pointerId = null;
+    }
+  }, []);
+
   const handleCanvasPointerLeave = useCallback(() => {
     hoverRef.current = { x: -100, y: -100, linkId: null, nodeId: null, heatmapBinIdx: null };
   }, []);
 
   const handleCanvasClick = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
+      if (dragStateRef.current.suppressNextClick) {
+        dragStateRef.current.suppressNextClick = false;
+        return;
+      }
       const pt = toTopologyCoords(e.clientX, e.clientY);
       if (!pt) return;
 
@@ -1158,10 +1308,26 @@ export function DstChaosArenaCanvas({
       c.save();
       c.scale(dpr, dpr);
 
-      // Apply modifier-gated / button zoom around canvas center
-      if (Math.abs(zoom - 1.0) > 0.005) {
-        c.translate(w * 0.5, h * 0.5);
-        c.scale(zoom, zoom);
+      // Apply smooth damped zoom & clamped pan transform around canvas center
+      const clampedTargetPan = clampWarRoomPan(
+        panTargetRef.current.x,
+        panTargetRef.current.y,
+        w,
+        h,
+        zoom
+      );
+      panTargetRef.current.x = clampedTargetPan.x;
+      panTargetRef.current.y = clampedTargetPan.y;
+      const dampAlpha = 0.24;
+      zoomSmoothRef.current += (zoom - zoomSmoothRef.current) * dampAlpha;
+      panSmoothRef.current.x += (panTargetRef.current.x - panSmoothRef.current.x) * dampAlpha;
+      panSmoothRef.current.y += (panTargetRef.current.y - panSmoothRef.current.y) * dampAlpha;
+      const effZoom = zoomSmoothRef.current;
+      const effPanX = panSmoothRef.current.x;
+      const effPanY = panSmoothRef.current.y;
+      if (Math.abs(effZoom - 1.0) > 0.004 || Math.abs(effPanX) > 0.5 || Math.abs(effPanY) > 0.5) {
+        c.translate(w * 0.5 + effPanX, h * 0.5 + effPanY);
+        c.scale(effZoom, effZoom);
         c.translate(-w * 0.5, -h * 0.5);
       }
 
@@ -2498,7 +2664,10 @@ export function DstChaosArenaCanvas({
               <button
                 type="button"
                 data-testid="btn-zoom-reset"
-                onClick={() => setZoomScale(1.0)}
+                onClick={() => {
+                  setZoomScale(1.0);
+                  panTargetRef.current = { x: 0, y: 0 };
+                }}
                 className="rounded px-1.5 py-0.5 font-bold text-heading"
               >
                 {Math.round(zoomScale * 100)}%
@@ -2631,13 +2800,19 @@ export function DstChaosArenaCanvas({
           <canvas
             ref={canvasRef}
             data-testid="dst-chaos-canvas"
+            onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
+            onPointerUp={handleCanvasPointerUp}
+            onPointerCancel={handleCanvasPointerUp}
             onPointerLeave={handleCanvasPointerLeave}
+            onContextMenu={(e) => e.preventDefault()}
             onClick={handleCanvasClick}
-            className={`block h-full w-full select-none ${
-              activeTool === 'SCISSORS' || activeTool === 'DEGRADE_LINK'
-                ? 'cursor-crosshair'
-                : 'cursor-pointer'
+            className={`block h-full w-full touch-none select-none ${
+              zoomScale > 1.02
+                ? 'cursor-grab active:cursor-grabbing'
+                : activeTool === 'SCISSORS' || activeTool === 'DEGRADE_LINK'
+                  ? 'cursor-crosshair'
+                  : 'cursor-pointer'
             }`}
           />
 

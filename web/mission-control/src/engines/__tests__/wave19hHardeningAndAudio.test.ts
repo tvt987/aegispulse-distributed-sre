@@ -15,6 +15,7 @@ import {
   type GainNodeLike,
   type OscillatorNodeLike,
 } from '../sreAudioFoley';
+import { clampWarRoomPan } from '../../components/DstChaosArenaCanvas';
 
 const FORBIDDEN_EMOJI_OR_DINGBAT_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 const FORBIDDEN_BACKDROP_RE = /backdrop-filter|backdrop-blur/i;
@@ -362,5 +363,21 @@ describe('Wave 19H — Lean T=0 Bundle Preload, Zero-Lag React 19 & Hygiene Audi
     expect(FORBIDDEN_EMOJI_OR_DINGBAT_RE.test(indexHtmlRaw)).toBe(false);
     expect(FORBIDDEN_SAST_RE.test(indexHtmlRaw)).toBe(false);
     expect(/https?:\/\/|\.mp3|\.wav|\.ogg|\.m4a/i.test(sreAudioFoleyRaw)).toBe(false);
+  });
+
+  it('clamps Wave 22 War-Room 2D viewport pan bounds and wires pinch-zoom, pointer capture & touch-none', () => {
+    // At 100% zoom, pan stays cleanly centered at (0, 0)
+    expect(clampWarRoomPan(120, -90, 1000, 580, 1.0)).toEqual({ x: 0, y: 0 });
+    // At 160% zoom, pan permits corner inspection while staying safely clamped
+    const zoomed = clampWarRoomPan(999, -999, 1000, 580, 1.6);
+    expect(zoomed.x).toBeGreaterThan(250);
+    expect(zoomed.x).toBeLessThan(400);
+    expect(zoomed.y).toBeLessThan(-150);
+    expect(zoomed.y).toBeGreaterThan(-250);
+
+    expect(dstCanvasRaw).toContain('touch-none');
+    expect(dstCanvasRaw).toContain('setPointerCapture');
+    expect(dstCanvasRaw).toContain('onContextMenu');
+    expect(dstCanvasRaw).toContain('activeTouchesRef');
   });
 });
