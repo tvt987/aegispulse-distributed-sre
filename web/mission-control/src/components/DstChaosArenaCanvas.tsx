@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -23,6 +23,8 @@ import {
   ShieldCheck,
   Shuffle,
   Split,
+  Volume2,
+  VolumeX,
   Waves,
   Zap,
 } from 'lucide-react';
@@ -83,6 +85,11 @@ import {
   type SreDirectorState,
 } from '../engines/sreActivityDirector';
 import {
+  createSreAudioFoley,
+  getSreAudioToggleCopy,
+  type SreAudioFoleyController,
+} from '../engines/sreAudioFoley';
+import {
   createLivingSreWorldRuntime,
   drawLivingTrafficShuttles,
   drawLivingWorldForeground,
@@ -120,6 +127,7 @@ interface Props {
   runtimeModeBadge: string;
   activeModule: WorkbenchDrawerModule;
   onSelectModule: (mod: WorkbenchDrawerModule) => void;
+  docsOpen?: boolean;
 }
 
 const HEATMAP_SLICES = 24;
@@ -381,6 +389,7 @@ export function DstChaosArenaCanvas({
   runtimeModeBadge,
   activeModule,
   onSelectModule,
+  docsOpen = false,
 }: Props) {
   // Discrete user-controlled React states ONLY (Rule 9: ZERO setState inside rAF!)
   const [seedInput, setSeedInput] = useState<string>(String(DEFAULT_DST_SEED));
@@ -393,12 +402,33 @@ export function DstChaosArenaCanvas({
   const [zoomScale, setZoomScale] = useState<number>(1.0);
   const [srePhase, setSrePhase] = useState<SreActivityPhaseId>('nominal_50k');
   const [sreAutoCycle, setSreAutoCycle] = useState<boolean>(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(false);
   const [chaosVectors, setChaosVectors] = useState<ActiveChaosVectors>({
     packetLoss: false,
     redisFailover: false,
     noisyNeighbor: false,
     dbReplicaLag: false,
   });
+
+  // Wave 19H Opt-In Procedural Web Audio SRE Foley (muted by default; zero AudioContext until user clicks)
+  const audioFoleyRef = useRef<SreAudioFoleyController | null>(null);
+  const getAudioFoley = useCallback((): SreAudioFoleyController => {
+    if (!audioFoleyRef.current) {
+      audioFoleyRef.current = createSreAudioFoley();
+    }
+    return audioFoleyRef.current;
+  }, []);
+
+  useEffect(() => {
+    audioFoleyRef.current?.setDocsOpen(docsOpen);
+  }, [docsOpen]);
+
+  useEffect(() => {
+    return () => {
+      audioFoleyRef.current?.dispose();
+      audioFoleyRef.current = null;
+    };
+  }, []);
 
   // Wave 18 Living World SRE Activity Director & Zero-Allocation Canvas Actors Runtime
   const directorRef = useRef<SreDirectorState>(
@@ -581,19 +611,33 @@ export function DstChaosArenaCanvas({
 
   const commitSimMutation = useCallback(
     (mutator: (prev: DstClusterState) => DstClusterState) => {
-      setScrubTickMs(null);
+      uiRef.current.scrubTickMs = null;
       const next = mutator(simRef.current);
       simRef.current = next;
-      setDiscreteDstState(next);
       flushTelemetryDomRefs();
+      startTransition(() => {
+        setScrubTickMs(null);
+        setDiscreteDstState(next);
+      });
     },
     [flushTelemetryDomRefs]
   );
 
   // --- Direct Toolbar & Chaos Handlers ---
 
+  const handleToggleSound = useCallback(() => {
+    const ctrl = getAudioFoley();
+    ctrl.setDocsOpen(docsOpen);
+    const nextEnabled = ctrl.toggle();
+    if (nextEnabled) {
+      ctrl.onPhaseTransition(directorRef.current.phase);
+    }
+    setSoundEnabled(nextEnabled);
+  }, [docsOpen, getAudioFoley]);
+
   const handleEngineSwitch = useCallback(
     (engine: DstEngineMode) => {
+      audioFoleyRef.current?.triggerEvent('ui_click');
       commitSimMutation((prev) => setDstEngineMode(prev, engine));
       stormFlashRef.current = 0.7;
       syncChaosToSloEngine(
@@ -608,6 +652,7 @@ export function DstChaosArenaCanvas({
   const handleSplitBrain = useCallback(() => {
     setPaused(false);
     stormFlashRef.current = 1.0;
+    audioFoleyRef.current?.triggerEvent('breaker_trip');
     commitSimMutation((prev) => applySplitBrainPreset(prev));
     syncChaosToSloEngine(uiRef.current.chaosVectors, true, 420);
   }, [commitSimMutation, syncChaosToSloEngine]);
@@ -615,6 +660,7 @@ export function DstChaosArenaCanvas({
   const handleBlastStorm = useCallback(() => {
     setPaused(false);
     stormFlashRef.current = 1.0;
+    audioFoleyRef.current?.triggerEvent('breaker_trip');
     commitSimMutation((prev) => blastVoucherStorm(prev, 500));
     syncChaosToSloEngine(
       uiRef.current.chaosVectors,
@@ -632,10 +678,13 @@ export function DstChaosArenaCanvas({
       noisyNeighbor: false,
       dbReplicaLag: false,
     };
-    setChaosVectors(cleanVectors);
-    setThermalFocus(false);
     directorRef.current = selectSrePhase(directorRef.current, 'slo_locked');
-    setSrePhase('slo_locked');
+    audioFoleyRef.current?.onPhaseTransition('slo_locked');
+    startTransition(() => {
+      setChaosVectors(cleanVectors);
+      setThermalFocus(false);
+      setSrePhase('slo_locked');
+    });
     commitSimMutation((prev) => healAllDstFaults(prev));
     syncChaosToSloEngine(cleanVectors, false, 360);
   }, [commitSimMutation, syncChaosToSloEngine]);
@@ -645,7 +694,7 @@ export function DstChaosArenaCanvas({
       if (!fromAutoCycle) {
         directorRef.current = selectSrePhase(directorRef.current, phase);
       }
-      setSrePhase(phase);
+      audioFoleyRef.current?.onPhaseTransition(phase);
       setPaused(false);
       autoHealRestoredRef.current = false;
 
@@ -656,7 +705,10 @@ export function DstChaosArenaCanvas({
         noisyNeighbor: preset.noisyNeighbor,
         dbReplicaLag: preset.dbReplicaLag,
       };
-      setChaosVectors(nextVectors);
+      startTransition(() => {
+        setSrePhase(phase);
+        setChaosVectors(nextVectors);
+      });
 
       if (preset.triggerVoucherStorm) {
         stormFlashRef.current = 1.0;
@@ -689,6 +741,7 @@ export function DstChaosArenaCanvas({
   }, [applySreActivityPhase]);
 
   const handleToggleSreAutoCycle = useCallback(() => {
+    audioFoleyRef.current?.triggerEvent('ui_click');
     setSreAutoCycle((prev) => {
       const next = !prev;
       directorRef.current = setDirectorAutoCycle(directorRef.current, next);
@@ -703,23 +756,24 @@ export function DstChaosArenaCanvas({
     (key: keyof ActiveChaosVectors) => {
       setPaused(false);
       stormFlashRef.current = 0.85;
-      setChaosVectors((prev) => {
-        const next = { ...prev, [key]: !prev[key] };
-        if (key === 'dbReplicaLag') {
-          const targetLink = simRef.current.links[4];
-          if (targetLink) {
-            commitSimMutation((st) =>
-              setDstLinkStatus(st, targetLink.id, next.dbReplicaLag ? 'DEGRADED' : 'HEALTHY')
-            );
-          }
-        }
-        if (key === 'redisFailover') {
+      const next = { ...uiRef.current.chaosVectors, [key]: !uiRef.current.chaosVectors[key] };
+      audioFoleyRef.current?.triggerEvent(next[key] ? 'chaos_fault' : 'ui_click');
+      if (key === 'dbReplicaLag') {
+        const targetLink = simRef.current.links[4];
+        if (targetLink) {
           commitSimMutation((st) =>
-            setDstEngineMode(st, next.redisFailover ? 'ROWVERSION_CAS' : 'AEGIS_LUA_WAL')
+            setDstLinkStatus(st, targetLink.id, next.dbReplicaLag ? 'DEGRADED' : 'HEALTHY')
           );
         }
-        syncChaosToSloEngine(next, simRef.current.partitionWallActive, 340);
-        return next;
+      }
+      if (key === 'redisFailover') {
+        commitSimMutation((st) =>
+          setDstEngineMode(st, next.redisFailover ? 'ROWVERSION_CAS' : 'AEGIS_LUA_WAL')
+        );
+      }
+      syncChaosToSloEngine(next, simRef.current.partitionWallActive, 340);
+      startTransition(() => {
+        setChaosVectors(next);
       });
     },
     [commitSimMutation, syncChaosToSloEngine]
@@ -728,14 +782,18 @@ export function DstChaosArenaCanvas({
   const handleApplySeed = useCallback(
     (rawSeed: number) => {
       const clean = normalizeSeed(rawSeed);
+      audioFoleyRef.current?.triggerEvent('ui_click');
       setSeedInput(String(clean));
-      setScrubTickMs(null);
-      setSelectedEvent(null);
       setPaused(false);
       const fresh = createInitialDstCluster(clean, simRef.current.engine);
       simRef.current = fresh;
-      setDiscreteDstState(fresh);
+      uiRef.current.scrubTickMs = null;
       flushTelemetryDomRefs();
+      startTransition(() => {
+        setScrubTickMs(null);
+        setSelectedEvent(null);
+        setDiscreteDstState(fresh);
+      });
     },
     [flushTelemetryDomRefs]
   );
@@ -748,11 +806,15 @@ export function DstChaosArenaCanvas({
     const { seed, recordedCommands, tickMs } = simRef.current;
     const replayTarget = Math.max(DST_FIXED_STEP_MS * 10, tickMs);
     const replayed = replayDstSimulation(seed, recordedCommands, replayTarget, 'AEGIS_LUA_WAL');
-    setScrubTickMs(null);
-    setSelectedEvent(null);
+    audioFoleyRef.current?.triggerEvent('ui_click');
     simRef.current = replayed;
-    setDiscreteDstState(replayed);
+    uiRef.current.scrubTickMs = null;
     flushTelemetryDomRefs();
+    startTransition(() => {
+      setScrubTickMs(null);
+      setSelectedEvent(null);
+      setDiscreteDstState(replayed);
+    });
     setCanvasHint(
       `Replayed DST Seed #${seed} (${recordedCommands.length} commands, ${replayTarget.toLocaleString()}ms)`
     );
@@ -898,6 +960,7 @@ export function DstChaosArenaCanvas({
         const hitNode = findNodeAtPoint(state.nodes, pt.topoX, pt.topoY, 52);
         if (hitNode) {
           setPaused(false);
+          audioFoleyRef.current?.triggerEvent('chaos_fault');
           commitSimMutation((prev) => toggleDstNodeCrash(prev, hitNode.id));
           syncChaosToSloEngine(uiRef.current.chaosVectors, simRef.current.partitionWallActive, 240);
           return;
@@ -909,6 +972,7 @@ export function DstChaosArenaCanvas({
         if (hitLink) {
           setPaused(false);
           const nextStatus = hitLink.status === 'DEGRADED' ? 'HEALTHY' : 'DEGRADED';
+          audioFoleyRef.current?.triggerEvent(nextStatus === 'DEGRADED' ? 'chaos_fault' : 'slo_recovered');
           commitSimMutation((prev) => setDstLinkStatus(prev, hitLink.id, nextStatus));
           syncChaosToSloEngine(uiRef.current.chaosVectors, simRef.current.partitionWallActive, 220);
           return;
@@ -920,8 +984,10 @@ export function DstChaosArenaCanvas({
         setPaused(false);
         if (e.shiftKey) {
           const nextStatus = hitLink.status === 'DEGRADED' ? 'HEALTHY' : 'DEGRADED';
+          audioFoleyRef.current?.triggerEvent(nextStatus === 'DEGRADED' ? 'chaos_fault' : 'slo_recovered');
           commitSimMutation((prev) => setDstLinkStatus(prev, hitLink.id, nextStatus));
         } else {
+          audioFoleyRef.current?.triggerEvent('chaos_fault');
           commitSimMutation((prev) => toggleDstLinkScissors(prev, hitLink.id));
         }
         syncChaosToSloEngine(uiRef.current.chaosVectors, simRef.current.partitionWallActive, 260);
@@ -931,6 +997,7 @@ export function DstChaosArenaCanvas({
       const hitNode = findNodeAtPoint(state.nodes, pt.topoX, pt.topoY, 50);
       if (hitNode) {
         setPaused(false);
+        audioFoleyRef.current?.triggerEvent('chaos_fault');
         commitSimMutation((prev) => toggleDstNodeCrash(prev, hitNode.id));
         syncChaosToSloEngine(uiRef.current.chaosVectors, simRef.current.partitionWallActive, 260);
       }
@@ -2065,8 +2132,15 @@ export function DstChaosArenaCanvas({
           const targetLink = simRef.current.links[4];
           if (targetLink && targetLink.status === 'DEGRADED') {
             simRef.current = setDstLinkStatus(simRef.current, targetLink.id, 'HEALTHY');
+            audioFoleyRef.current?.triggerEvent('slo_recovered');
           }
         }
+        // Opt-in ambient packet ticks & Raft heartbeats (no-op when muted or silenced!)
+        audioFoleyRef.current?.stepAmbient(
+          dtSec,
+          directorRef.current.phase,
+          simRef.current.partitionWallActive || stormFlashRef.current > 0.15
+        );
       }
       updateLivingSreWorld(
         livingWorldRef.current,
@@ -2219,27 +2293,36 @@ export function DstChaosArenaCanvas({
     };
   }, [flushTelemetryDomRefs]);
 
-  // Derived discrete HUD values for scrubber & timeline (updated ONLY on user interactions)
+  // Derived discrete HUD values for scrubber & timeline (deferred for <16ms INP on rapid drags/chaos)
+  const deferredScrubTickMs = useDeferredValue(scrubTickMs);
+  const deferredDiscreteDstState = useDeferredValue(discreteDstState);
   const activeSnap = useMemo(
-    () => (scrubTickMs !== null ? getSnapshotAtTick(discreteDstState.snapshots, scrubTickMs) : null),
-    [discreteDstState.snapshots, scrubTickMs]
+    () =>
+      deferredScrubTickMs !== null
+        ? getSnapshotAtTick(deferredDiscreteDstState.snapshots, deferredScrubTickMs)
+        : null,
+    [deferredDiscreteDstState.snapshots, deferredScrubTickMs]
   );
-  const viewEngine = activeSnap ? activeSnap.engine : discreteDstState.engine;
-  const viewLinear = activeSnap ? activeSnap.linearizability : discreteDstState.linearizability;
-  const viewTickMs = activeSnap ? activeSnap.tickMs : discreteDstState.tickMs;
-  const maxTickMs = Math.max(200, simRef.current.tickMs, discreteDstState.tickMs);
+  const viewEngine = activeSnap ? activeSnap.engine : deferredDiscreteDstState.engine;
+  const viewLinear = activeSnap ? activeSnap.linearizability : deferredDiscreteDstState.linearizability;
+  const viewTickMs = activeSnap ? activeSnap.tickMs : deferredDiscreteDstState.tickMs;
+  const maxTickMs = Math.max(200, simRef.current.tickMs, deferredDiscreteDstState.tickMs);
   const isViolation = viewLinear.verdict === 'VIOLATION';
+  const soundToggleCopy = getSreAudioToggleCopy(lang, soundEnabled);
 
   const historyByRegion = useMemo(() => {
     const map = new Map<DstRegionId, DstHistoryEvent[]>();
     for (const r of DST_REGION_ORDER) map.set(r, []);
-    for (const ev of discreteDstState.history) {
+    for (const ev of deferredDiscreteDstState.history) {
       map.get(ev.region)?.push(ev);
     }
     return map;
-  }, [discreteDstState.history]);
+  }, [deferredDiscreteDstState.history]);
 
-  const latestEvent = selectedEvent ?? discreteDstState.history[discreteDstState.history.length - 1] ?? null;
+  const latestEvent =
+    selectedEvent ??
+    deferredDiscreteDstState.history[deferredDiscreteDstState.history.length - 1] ??
+    null;
 
   const moduleLaunchers: Array<{
     id: WorkbenchDrawerModule;
@@ -2516,6 +2599,27 @@ export function DstChaosArenaCanvas({
               <Repeat className={`h-3 w-3 shrink-0 ${sreAutoCycle ? 'text-emerald-500' : 'text-teal-500'}`} />
               <span>{lang === 'vi' ? 'Tự Chuyển' : 'Auto-Cycle'}</span>
             </button>
+
+            <button
+              type="button"
+              data-testid="sre-sound-toggle"
+              aria-pressed={soundEnabled}
+              aria-label={soundToggleCopy.ariaLabel}
+              title={soundToggleCopy.tooltip}
+              onClick={handleToggleSound}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-bold transition ${
+                soundEnabled
+                  ? 'border-amber-500/70 bg-amber-500/18 text-amber-800 dark:text-amber-200'
+                  : 'surface-chip text-body hover:border-teal-500/55 hover:text-heading'
+              }`}
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-3 w-3 shrink-0 text-amber-500" />
+              ) : (
+                <VolumeX className="h-3 w-3 shrink-0 text-teal-500" />
+              )}
+              <span>{soundToggleCopy.label}</span>
+            </button>
           </div>
         </div>
 
@@ -2669,11 +2773,12 @@ export function DstChaosArenaCanvas({
                 value={Math.min(maxTickMs, viewTickMs)}
                 onChange={(e) => {
                   const nextTick = Number(e.target.value);
-                  if (nextTick >= maxTickMs - DST_FIXED_STEP_MS) {
-                    setScrubTickMs(null);
-                  } else {
-                    setScrubTickMs(nextTick);
-                  }
+                  const resolved = nextTick >= maxTickMs - DST_FIXED_STEP_MS ? null : nextTick;
+                  uiRef.current.scrubTickMs = resolved;
+                  flushTelemetryDomRefs();
+                  startTransition(() => {
+                    setScrubTickMs(resolved);
+                  });
                 }}
                 aria-label="Jepsen Time-Travel Scrubber"
                 className="h-1.5 w-full cursor-pointer accent-emerald-500"

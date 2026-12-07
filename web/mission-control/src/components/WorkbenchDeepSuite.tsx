@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -149,30 +149,43 @@ export function WorkbenchDeepSuite({
   runtimeModeLabel,
   onOpenLicenseModal,
 }: Props) {
-  // Interactive SHA-256 Idempotency-Key Replay Inspector state
+  // Interactive SHA-256 Idempotency-Key Replay Inspector state (deferred for <16ms typing INP)
   const [idemCode, setIdemCode] = useState('CONCUNG-VIP-500K');
   const [idemCust, setIdemCust] = useState('cust-42');
   const [idemStore, setIdemStore] = useState('STORE-007');
   const [idemMutatedCust, setIdemMutatedCust] = useState('cust-99');
 
+  const deferredIdemCode = useDeferredValue(idemCode);
+  const deferredIdemCust = useDeferredValue(idemCust);
+  const deferredIdemStore = useDeferredValue(idemStore);
+  const deferredIdemMutatedCust = useDeferredValue(idemMutatedCust);
+
   const baseFingerprint = useMemo(
-    () => computeVoucherPayloadFingerprint(idemCode, idemCust, idemStore),
-    [idemCode, idemCust, idemStore]
+    () => computeVoucherPayloadFingerprint(deferredIdemCode, deferredIdemCust, deferredIdemStore),
+    [deferredIdemCode, deferredIdemCust, deferredIdemStore]
   );
   const mutatedFingerprint = useMemo(
-    () => computeVoucherPayloadFingerprint(idemCode, idemMutatedCust, idemStore),
-    [idemCode, idemMutatedCust, idemStore]
+    () =>
+      computeVoucherPayloadFingerprint(
+        deferredIdemCode,
+        deferredIdemMutatedCust,
+        deferredIdemStore
+      ),
+    [deferredIdemCode, deferredIdemMutatedCust, deferredIdemStore]
   );
   const idempotencyMatch = baseFingerprint === mutatedFingerprint;
 
-  // Raft & Load Stress Profiler + Runbook State
+  // Raft & Load Stress Profiler + Runbook State (deferred slider/topology updates for <16ms INP)
   const [cluster, setCluster] = useState<ClusterTopologyState>(() => createInitialClusterState());
   const [stressRps, setStressRps] = useState<number>(85000);
   const [profilerRuntime, setProfilerRuntime] = useState<RuntimeProfilerMode>('dotnet10');
   const [runbook, setRunbook] = useState<RunbookState>(() => createInitialRunbookState());
+  const deferredStressRps = useDeferredValue(stressRps);
+  const deferredProfilerRuntime = useDeferredValue(profilerRuntime);
+  const deferredCluster = useDeferredValue(cluster);
   const loadProfile = useMemo(
-    () => simulateLoadStressProfile(stressRps, profilerRuntime, cluster),
-    [stressRps, profilerRuntime, cluster]
+    () => simulateLoadStressProfile(deferredStressRps, deferredProfilerRuntime, deferredCluster),
+    [deferredStressRps, deferredProfilerRuntime, deferredCluster]
   );
 
   // Packet Arena & Hybrid RAG state
@@ -260,11 +273,13 @@ export function WorkbenchDeepSuite({
 
   const handleApplyPreset = useCallback(
     async (preset: StressPreset) => {
-      setConcurrentReqs(preset.concurrentRequests);
-      setInitialStock(preset.initialStock);
-      setDupRatio(preset.duplicateReplayRatio);
-      setChaos(preset.chaos);
-      setMode(preset.recommendedMode);
+      startTransition(() => {
+        setConcurrentReqs(preset.concurrentRequests);
+        setInitialStock(preset.initialStock);
+        setDupRatio(preset.duplicateReplayRatio);
+        setChaos(preset.chaos);
+        setMode(preset.recommendedMode);
+      });
       await handleRunBurst(preset.recommendedMode, preset.chaos);
     },
     [handleRunBurst]

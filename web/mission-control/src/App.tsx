@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Banknote,
@@ -76,9 +76,11 @@ export function App() {
   const uiCopy = UI_COPY[lang];
   const runtimeModeBadge = 'DETERMINISTIC TWIN';
 
-  // Defer below-the-fold deep workbench chunk by +200ms so T=0 fetches <= 4 JS chunks
+  // Defer below-the-fold deep workbench chunk by +200ms inside startTransition so T=0 stays ultra-lean & <16ms INP
   useEffect(() => {
-    const timer = window.setTimeout(() => setMountWorkbench(true), 200);
+    const timer = window.setTimeout(() => {
+      startTransition(() => setMountWorkbench(true));
+    }, 200);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -101,16 +103,22 @@ export function App() {
   }, [lang]);
 
   const handleSelectModule = useCallback((mod: WorkbenchDrawerModule) => {
-    setActiveModule(mod);
-    setMountWorkbench(true);
+    startTransition(() => {
+      setActiveModule(mod);
+      setMountWorkbench(true);
+    });
   }, []);
 
   const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    startTransition(() => {
+      setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    });
   }, []);
 
   const toggleLang = useCallback(() => {
-    setLang((prev) => (prev === 'en' ? 'vi' : 'en'));
+    startTransition(() => {
+      setLang((prev) => (prev === 'en' ? 'vi' : 'en'));
+    });
   }, []);
 
   // Global Studio Keyboard Shortcuts (Cmd/Ctrl+K, 1-6 modules, Space, R, L, ?, Esc)
@@ -155,7 +163,7 @@ export function App() {
       const lower = e.key.toLowerCase();
       if (lower === 'l') {
         e.preventDefault();
-        setLang((prev) => (prev === 'en' ? 'vi' : 'en'));
+        startTransition(() => setLang((prev) => (prev === 'en' ? 'vi' : 'en')));
       } else if (lower === 'r') {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent('aegispulse:reset-view'));
@@ -474,6 +482,7 @@ export function App() {
           runtimeModeBadge={runtimeModeBadge}
           activeModule={activeModule}
           onSelectModule={handleSelectModule}
+          docsOpen={docsOpen}
         />
 
         {mountWorkbench && (

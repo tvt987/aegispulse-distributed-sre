@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Radio } from 'lucide-react';
 import { computeStageTelemetry } from '../engine/localKernel';
 import {
@@ -106,9 +106,17 @@ export function LivePacketTopologyCanvas({
     };
   }, []);
 
-  const stages = stageTelemetry && stageTelemetry.length === 5
-    ? stageTelemetry
-    : computeStageTelemetry(mode, snapshot, throughputRps);
+  const deferredMode = useDeferredValue(mode);
+  const deferredSnapshot = useDeferredValue(snapshot);
+  const deferredThroughputRps = useDeferredValue(throughputRps);
+
+  const stages = useMemo(
+    () =>
+      stageTelemetry && stageTelemetry.length === 5
+        ? stageTelemetry
+        : computeStageTelemetry(deferredMode, deferredSnapshot, deferredThroughputRps),
+    [stageTelemetry, deferredMode, deferredSnapshot, deferredThroughputRps]
+  );
 
   const isBreach = !snapshot.invariantIntact || snapshot.overAllocatedUnits > 0;
   const isCircuitOpen = snapshot.circuitState !== 'Closed' || snapshot.activeChaos.forceCircuitOpen;
@@ -152,6 +160,7 @@ export function LivePacketTopologyCanvas({
     let nextId = 1;
     let framePhase = 0;
     let isVisibleInViewport = true;
+    let isExternallyPaused = false;
     let isLoopActive = false;
     const motionQuery =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -230,7 +239,7 @@ export function LivePacketTopologyCanvas({
     }
 
     function render(now: number) {
-      if (document.hidden || !isVisibleInViewport) {
+      if (document.hidden || !isVisibleInViewport || isExternallyPaused) {
         isLoopActive = false;
         rafId = 0;
         if (fpsPillRef.current) fpsPillRef.current.textContent = 'IDLE · 0 GPU';
@@ -597,8 +606,6 @@ export function LivePacketTopologyCanvas({
       ctx!.restore();
       rafId = requestAnimationFrame(render);
     }
-
-    let isExternallyPaused = false;
 
     function startLoop() {
       if (isLoopActive || document.hidden || !isVisibleInViewport || isExternallyPaused) return;
